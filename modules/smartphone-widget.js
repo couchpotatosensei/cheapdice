@@ -50,16 +50,19 @@ const USER_CONTACT_COLORS_FLAG = "phoneContactColors";
 const CONTACT_COLORS_STORAGE_KEY = "cd.smartphone.contactColors";
 const USER_CONTACT_NICKNAMES_FLAG = "phoneContactNicknames";
 const USER_APP_ORDER_FLAG = "phoneAppOrder";
+const USER_SILENT_MODE_FLAG = "phoneSilentMode";
 const USER_PHONE_FLAGS = Object.freeze([
   USER_WALLPAPER_FLAG,
   USER_POSITION_FLAG,
   USER_HIDDEN_THREADS_FLAG,
   USER_CONTACT_COLORS_FLAG,
   USER_CONTACT_NICKNAMES_FLAG,
-  USER_APP_ORDER_FLAG
+  USER_APP_ORDER_FLAG,
+  USER_SILENT_MODE_FLAG
 ]);
 const CONTACT_NICKNAMES_STORAGE_KEY = "cd.smartphone.contactNicknames";
 const APP_ORDER_STORAGE_KEY = "cd.smartphone.appOrder";
+const SILENT_MODE_STORAGE_KEY = "cd.smartphone.silentMode";
 const USER_NOTES_FLAG = "phoneNotes";
 const NOTES_STORAGE_KEY = "cd.smartphone.notes";
 const MAX_PHONE_NOTES = 100;
@@ -1252,6 +1255,34 @@ async function savePhoneAppOrder(order) {
   return normalized;
 }
 
+/** Return the badge count to display, or 0 when Silent Mode is active. */
+export function resolveVisibleBadgeCount(count, silentMode = false) {
+  if (silentMode) return 0;
+  const n = Number(count) || 0;
+  return n > 0 ? n : 0;
+}
+
+function getPhoneSilentMode() {
+  const flag = game?.user?.getFlag?.(MODULE_ID, USER_SILENT_MODE_FLAG) ?? game?.user?.flags?.[MODULE_ID]?.[USER_SILENT_MODE_FLAG];
+  if (typeof flag === "boolean") return flag;
+  try {
+    const raw = localStorage.getItem(getScopedStorageKey(SILENT_MODE_STORAGE_KEY));
+    if (raw !== null) return raw === "true";
+  } catch { }
+  return false;
+}
+
+async function setPhoneSilentMode(enabled) {
+  const next = Boolean(enabled);
+  try {
+    localStorage.setItem(getScopedStorageKey(SILENT_MODE_STORAGE_KEY), next ? "true" : "false");
+  } catch { }
+  try {
+    await game?.user?.setFlag?.(MODULE_ID, USER_SILENT_MODE_FLAG, next);
+  } catch { }
+  return next;
+}
+
 export function sanitizePhoneNote(raw) {
   if (!raw || typeof raw !== "object") return null;
   const id = String(raw.id || "").trim();
@@ -1693,6 +1724,7 @@ function registerHooksOnce() {
             localStorage.removeItem(getScopedStorageKey(RECENT_EMOJIS_STORAGE_KEY));
             localStorage.removeItem(getContactColorsStorageKey());
             localStorage.removeItem(getContactNicknamesStorageKey());
+            localStorage.removeItem(getScopedStorageKey(SILENT_MODE_STORAGE_KEY));
           } catch (_) { /* ignore storage errors */ }
           _unreadByThread = {};
           _unreadMessages = 0;
@@ -1736,7 +1768,8 @@ function renderPhoneContents() {
 
   const themeId = getActivePhoneTheme();
   const theme = PHONE_THEMES[themeId] || PHONE_THEMES.ios;
-  const totalUnread = _unreadMessages + _unreadRolls;
+  const silentMode = getPhoneSilentMode();
+  const totalUnread = resolveVisibleBadgeCount(_unreadMessages + _unreadRolls, silentMode);
 
   if (!_isOpen) {
     root.innerHTML = `
@@ -1767,6 +1800,7 @@ function renderPhoneContents() {
         <span class="cd-phone-clock">${formatClock()}</span>
         <span class="cd-phone-notch" aria-hidden="true"></span>
         <button type="button" class="cd-phone-signal cd-phone-pulldown-trigger ${_pulldownOpen ? "is-open" : ""}" data-phone-pulldown-toggle title="Control Center &amp; Notifications" aria-expanded="${_pulldownOpen ? "true" : "false"}">
+          ${silentMode ? `<i class="fa-solid fa-bell-slash cd-phone-silent-indicator" title="Silent Mode On"></i>` : ""}
           <span>${escapeHtml(theme.signal)}</span>
           <i class="fa-solid fa-signal"></i>
           <i class="fa-solid fa-battery-three-quarters"></i>
@@ -1879,6 +1913,7 @@ function renderPhonePulldownShade() {
     `
     : "";
 
+  const silentMode = getPhoneSilentMode();
   const userId = String(game?.user?.id || "");
   const allTextMsgs = getStoredPhoneMessages(userId);
   const notifications = buildPulldownNotifications({
@@ -1930,6 +1965,17 @@ function renderPhonePulldownShade() {
           </div>
         </div>
         ${actorPickerListHtml}
+      </div>
+
+      <div class="cd-phone-pulldown-controls">
+        <button type="button" class="cd-phone-pulldown-control-btn ${silentMode ? "is-active" : ""}" data-phone-silent-toggle aria-pressed="${silentMode ? "true" : "false"}">
+          <span class="cd-phone-pulldown-control-icon"><i class="fa-solid ${silentMode ? "fa-bell-slash" : "fa-bell"}"></i></span>
+          <span class="cd-phone-pulldown-control-meta">
+            <span class="cd-phone-pulldown-control-title">Silent Mode</span>
+            <span class="cd-phone-pulldown-control-sub">${silentMode ? "Badges hidden" : "Badges visible"}</span>
+          </span>
+          <span class="cd-phone-toggle-pill ${silentMode ? "is-on" : ""}">${silentMode ? "On" : "Off"}</span>
+        </button>
       </div>
 
       <div class="cd-phone-pulldown-notifs-section">
@@ -2296,8 +2342,10 @@ function getActivePhoneActor() {
 }
 
 function renderHomeScreen() {
+  const silentMode = getPhoneSilentMode();
   const renderAppTile = (app) => {
-    const badgeCount = app.badgeKey === "unreadMessages" ? _unreadMessages : app.badgeKey === "unreadRolls" ? _unreadRolls : 0;
+    const rawBadgeCount = app.badgeKey === "unreadMessages" ? _unreadMessages : app.badgeKey === "unreadRolls" ? _unreadRolls : 0;
+    const badgeCount = resolveVisibleBadgeCount(rawBadgeCount, silentMode);
     return `
       <button type="button" class="cd-phone-app-tile${_homeEditMode ? " is-editing" : ""}" data-app="${app.id}">
         <span class="cd-phone-app-icon" style="background:${app.color};">
@@ -2633,9 +2681,10 @@ function renderMessagesApp() {
   }
 
   if (!_messageThreadId) {
+    const silentMode = getPhoneSilentMode();
     const publicMsgs = filterPhoneMessagesByThread(allTextMsgs, userId, "all");
     const lastPublic = publicMsgs[publicMsgs.length - 1];
-    const partyUnread = _unreadByThread["all"] || 0;
+    const partyUnread = resolveVisibleBadgeCount(_unreadByThread["all"] || 0, silentMode);
     const activeActorId = !isGM ? (getActivePhoneActor()?.id || "") : "";
     const activeThreads = getActivePhoneThreads(allTextMsgs, userId, isGM, getHiddenPhoneThreads(), getStoredPhoneGroups(), activeActorId);
 
@@ -2665,7 +2714,7 @@ function renderMessagesApp() {
         ? `<div class="cd-phone-empty">No direct chats yet. Tap <b>+ New</b> to message a party member or NPC.</div>`
         : activeThreads.map((t) => {
           const last = t.lastMessage;
-          const unread = _unreadByThread[t.threadId] || 0;
+          const unread = resolveVisibleBadgeCount(_unreadByThread[t.threadId] || 0, silentMode);
           if (t.kind === "group") {
             const grp = getPhoneGroupById(t.targetId);
             const title = grp?.name || "Group Chat";
@@ -4022,6 +4071,11 @@ function bindPhoneEvents(root) {
     _unreadByThread = {};
     _unreadRolls = 0;
     syncUnreadMessagesCount();
+    renderPhoneContents();
+  });
+
+  root.querySelector('[data-phone-silent-toggle]')?.addEventListener("click", async () => {
+    await setPhoneSilentMode(!getPhoneSilentMode());
     renderPhoneContents();
   });
 
@@ -6569,6 +6623,83 @@ function injectStyles() {
       margin-top: 8px;
       padding-top: 8px;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    #${WIDGET_ID} .cd-phone-silent-indicator {
+      color: #ff9f0a;
+      font-size: 10px;
+    }
+
+    #${WIDGET_ID} .cd-phone-pulldown-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    #${WIDGET_ID} .cd-phone-pulldown-control-btn {
+      width: 100%;
+      height: auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: none;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--phone-text);
+      text-align: left;
+      font: inherit;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    #${WIDGET_ID} .cd-phone-pulldown-control-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    #${WIDGET_ID} .cd-phone-pulldown-control-btn.is-active {
+      border-color: rgba(255, 159, 10, 0.45);
+      background: rgba(255, 159, 10, 0.12);
+    }
+
+    #${WIDGET_ID} .cd-phone-pulldown-control-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--phone-text);
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    #${WIDGET_ID} .cd-phone-pulldown-control-btn.is-active .cd-phone-pulldown-control-icon {
+      background: #ff9f0a;
+      color: #111622;
+    }
+
+    #${WIDGET_ID} .cd-phone-pulldown-control-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    #${WIDGET_ID} .cd-phone-pulldown-control-title {
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+
+    #${WIDGET_ID} .cd-phone-pulldown-control-sub {
+      font-size: 10px;
+      color: var(--phone-muted);
+      line-height: 1.2;
     }
 
     #${WIDGET_ID} .cd-phone-pulldown-notifs-section {

@@ -59,7 +59,8 @@ import {
   togglePhoneNotePin,
   normalizePhoneDiceTrayCommand,
   submitPhoneDiceTrayRoll,
-  openCombatEncounterWindow
+  openCombatEncounterWindow,
+  resolveVisibleBadgeCount
 } from "../modules/smartphone-widget.js";
 
 test("PHONE_THEMES defaults to ios only", () => {
@@ -817,4 +818,12 @@ test("phone dice tray rolls default to public instead of inheriting whispered ro
     speaker: { alias: "Renji" }
   });
   assert.deepEqual(chatCalls, ["/gmr 1d20"]);
+});
+
+test("resolveVisibleBadgeCount hides notification badges when Silent Mode is enabled", () => {
+  assert.equal(resolveVisibleBadgeCount(5, false), 5);
+  assert.equal(resolveVisibleBadgeCount(0, false), 0);
+  assert.equal(resolveVisibleBadgeCount(-2, false), 0);
+  assert.equal(resolveVisibleBadgeCount(5, true), 0);
+  assert.equal(resolveVisibleBadgeCount(99, true), 0);
 });
