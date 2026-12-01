@@ -37,7 +37,8 @@ ui.controls.initialize({ control: "token", tool: "select" });`
     name: "Token Info",
     type: "script",
     img: "icons/svg/book.svg",
-    command: `game.modules.get("${MODULE_ID}")?.api?.postStatCard?.();`
+    command: `const api = game.modules.get("${MODULE_ID}")?.api || game.modules.get("cheapdice")?.api || game.modules.get("growingpotatoes")?.api;
+api?.postStatCard?.();`
   },
   {
     name: "Tile Browser",
@@ -199,7 +200,8 @@ export async function generateModuleMacros({ forceHotbar = false } = {}) {
     const existing = game.macros.find(
       (m) =>
         (m.name === macroData.name && m.folder?.id === folder.id) ||
-        (m.getFlag(MODULE_ID, "isGeneratedMacro") === true && m.name === macroData.name)
+        (m.getFlag(MODULE_ID, "isGeneratedMacro") === true && m.name === macroData.name) ||
+        (macroData.name === "Token Info" && m.name === "Token Info" && m.command?.includes("gwaAttackHookId"))
     );
 
     const payload = {
