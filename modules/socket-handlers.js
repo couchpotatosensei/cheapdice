@@ -82,6 +82,7 @@ export function injectD20IntoRoll(roll, d20Value, totalOverride = null) {
   const origVal = Number(d20Term.results[0]?.result ?? roll.total ?? 0);
   d20Term.results = [{ result: inj, active: true }];
   d20Term._evaluated = true;
+  if ("_total" in d20Term) d20Term._total = inj;
   roll._total = totalOverride !== null && Number.isFinite(Number(totalOverride))
     ? Number(totalOverride)
     : Number(roll.total ?? 0) + (inj - origVal);
@@ -110,6 +111,9 @@ export function injectDiceIntoRoll(roll, ddbDice, totalOverride = null) {
       };
     });
     term._evaluated = true;
+    if ("_total" in term) {
+      term._total = term.results.reduce((sum, r) => (r.active !== false ? sum + Number(r.result || 0) : sum), 0);
+    }
   }
   if (totalOverride !== null && Number.isFinite(Number(totalOverride))) {
     roll._total = Number(totalOverride);
