@@ -28,7 +28,7 @@ import {
   getRecentDdbRolls,
   resetDdbDiagnostics
 } from "../modules/ddb-listener.js";
-import { registerSocketHandlers } from "../modules/socket-handlers.js";
+import { registerSocketHandlers, injectD20IntoRoll, injectDiceIntoRoll } from "../modules/socket-handlers.js";
 
 describe("D&D Beyond Game Log Listener", () => {
   it("parseDdbGameLogEvent parses advantage attack rolls and marks dropped dice", () => {
@@ -3133,5 +3133,97 @@ describe("D&D Beyond Game Log Listener", () => {
     const cardHtml = buildDdbCustomChatCardHtml(parsed[0]);
     assert.ok(!cardHtml.includes(">Advantage<"), "Roll Twice fallback card should not display Advantage badge");
     assert.ok(cardHtml.includes(">19<") && cardHtml.includes(">11<"), "Fallback card should still display both d20 roll totals");
+  });
+
+  it("postDdbRollToFoundry hijacks Pistol attack when getProfileData returns {} and flag has config or itemId matches", async () => {
+    const prevGame = globalThis.game;
+    const prevWindow = globalThis.window;
+    const prevSocket = globalThis.attackSocket;
+    try {
+      const executed = [];
+      globalThis.attackSocket = {
+        executeAsGM: async (fn, cfg, actorId) => {
+          if (fn === "claimDdbRoll") return true;
+          executed.push({ fn, cfg, actorId });
+          return true;
+        }
+      };
+      const pistolCfg = {
+        macroName: "Pistol",
+        chatCardTitle: "Sidearm",
+        itemId: "item-pistol-1",
+        damageDiceCount: 1,
+        damageDieSize: "d10",
+        damageType: "piercing"
+      };
+      const actor = {
+        id: "actor-pistol-1",
+        name: "Percy",
+        items: [{ id: "item-pistol-1", name: "Pistol", type: "weapon", system: {} }],
+        getActiveTokens: () => [],
+        getFlag: (_scope, key) => (key === "attackConfigs" ? { Pistol: pistolCfg } : null)
+      };
+      globalThis.window = {
+        CustomRolls: {
+          getProfileData: (_actor, key) => (key === "attackConfigs" ? {} : null)
+        }
+      };
+      globalThis.game = {
+        user: { id: "gm-1", isGM: true },
+        users: { find: () => null },
+        actors: [actor],
+        messages: { contents: [] },
+        modules: { get: () => null }
+      };
+
+      const parsedRoll = {
+        id: "pistol-atk-1",
+        source: "ddb",
+        characterName: "Percy",
+        ddbCharacterId: "",
+        actionName: "Pistol, Automatic",
+        rollType: "attack",
+        rollMode: "normal",
+        dice: [{ dieType: "d20", dieValue: 17, dropped: false }],
+        d20Values: [17],
+        keptD20: 17,
+        modifier: 6,
+        total: 23,
+        formula: "1d20 + 6"
+      };
+
+      const res = await postDdbRollToFoundry(parsedRoll);
+      assert.equal(res?.hijacked, true);
+      assert.equal(executed.length, 1);
+      assert.equal(executed[0].fn, "runAttackRoll");
+      assert.equal(executed[0].cfg.injectedD20_1, 17);
+    } finally {
+      globalThis.game = prevGame;
+      globalThis.window = prevWindow;
+      globalThis.attackSocket = prevSocket;
+    }
+  });
+
+  it("injectD20IntoRoll and injectDiceIntoRoll keep term._total and roll._total synced", () => {
+    const d20Roll = {
+      terms: [{ faces: 20, results: [{ result: 4, active: true }], _total: 4, _evaluated: true }],
+      _total: 10,
+      _evaluated: true,
+      get total() { return this._total; }
+    };
+    const inj = injectD20IntoRoll(d20Roll, 19);
+    assert.equal(inj, 19);
+    assert.equal(d20Roll.terms[0].results[0].result, 19);
+    assert.equal(d20Roll.terms[0]._total, 19);
+    assert.equal(d20Roll._total, 25);
+
+    const dmgRoll = {
+      terms: [{ faces: 10, results: [{ result: 2, active: true }, { result: 3, active: true }], _total: 5, _evaluated: true }],
+      _total: 5,
+      _evaluated: true
+    };
+    injectDiceIntoRoll(dmgRoll, [{ dieType: "d10", dieValue: 8 }, { dieType: "d10", dieValue: 9 }], 17);
+    assert.equal(dmgRoll.terms[0]._total, 17);
+    assert.equal(dmgRoll._total, 17);
   });
 });

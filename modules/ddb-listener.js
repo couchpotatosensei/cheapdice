@@ -23,7 +23,7 @@ function createEmptyDdbDiagnostics() {
 }
 let ddbDiagnostics = createEmptyDdbDiagnostics();
 
-function recordDdbDiagnosticRoll(roll, outcome, sourceOverride = null) {
+function recordDdbDiagnosticRoll(roll, outcome, sourceOverride = null, reason = "") {
   const src = sourceOverride || (roll?.source === "beyond20" ? "beyond20Ws" : (roll?.source || "ddb"));
   if (outcome && Object.prototype.hasOwnProperty.call(ddbDiagnostics.outcomes, outcome)) {
     ddbDiagnostics.outcomes[outcome] += 1;
@@ -36,7 +36,8 @@ function recordDdbDiagnosticRoll(roll, outcome, sourceOverride = null) {
     rollType: roll?.rollType || "",
     damageType: roll?.pairedDamage?.damageType || roll?.damageType || "",
     total: roll?.total ?? null,
-    outcome
+    outcome,
+    ...(reason ? { reason } : {})
   });
   if (ddbDiagnostics.recentRolls.length > MAX_RECENT_DIAG_ROLLS) {
     ddbDiagnostics.recentRolls.splice(0, ddbDiagnostics.recentRolls.length - MAX_RECENT_DIAG_ROLLS);
@@ -2793,17 +2794,22 @@ export async function postDdbRollToFoundry(parsedRoll) {
   }
   const token = actor?.getActiveTokens?.()[0] || null;
   const stripParens = (s) => String(s || "").replace(/\s*\([^)]*\)/g, "").trim();
+  const stripWeaponQualifier = (s) => stripParens(s).replace(/\s*[,:]\s*.*$/, "").trim();
   const cleanAction = String(parsedRoll.actionName || "").trim().toLowerCase();
   const cleanActionNoSpace = cleanAction.replace(/[\s\-_']/g, "");
   const cleanActionNoParen = stripParens(cleanAction);
   const cleanActionNoParenNoSpace = cleanActionNoParen.replace(/[\s\-_']/g, "");
+  const cleanActionBase = stripWeaponQualifier(cleanAction);
+  const cleanActionBaseNoSpace = cleanActionBase.replace(/[\s\-_']/g, "");
   const isNameMatch = (candidate, allowParenFallback = true) => {
     const c = String(candidate || "").trim().toLowerCase();
     if (!c) return false;
     if (c === cleanAction || c.replace(/[\s\-_']/g, "") === cleanActionNoSpace) return true;
     if (!allowParenFallback) return false;
     const cNoParen = stripParens(c);
-    return cNoParen === cleanActionNoParen || cNoParen.replace(/[\s\-_']/g, "") === cleanActionNoParenNoSpace;
+    if (cNoParen === cleanActionNoParen || cNoParen.replace(/[\s\-_']/g, "") === cleanActionNoParenNoSpace) return true;
+    const cBase = stripWeaponQualifier(c);
+    return Boolean(cBase) && (cBase === cleanActionBase || cBase.replace(/[\s\-_']/g, "") === cleanActionBaseNoSpace);
   };
   const matchingItem = actor?.items?.find((i) => isNameMatch(i.name, false))
     || actor?.items?.find((i) => isNameMatch(i.name, true))
@@ -2827,22 +2833,39 @@ export async function postDdbRollToFoundry(parsedRoll) {
     d20_2 = otherIdx !== -1 ? parsedRoll.d20Values[otherIdx] : parsedRoll.d20Values[1];
   }
 
+  const bonusDice = Array.isArray(parsedRoll.dice)
+    ? parsedRoll.dice.filter((d) => d.dieType && d.dieType !== "d20" && !d.dropped)
+    : [];
+  const bonusDiceSum = bonusDice.reduce((sum, d) => sum + Number(d.dieValue || 0), 0);
+
   const roundClean = (n) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : n);
-  const total1 = roundClean(isSingleRoll ? Number(parsedRoll.total) : (d20_1 + parsedRoll.modifier));
+  const total1 = roundClean(
+    isSingleRoll
+      ? Number(parsedRoll.total)
+      : (bonusDice.length > 0 && Number.isFinite(Number(parsedRoll.total))
+        ? Number(parsedRoll.total)
+        : (d20_1 + parsedRoll.modifier + bonusDiceSum))
+  );
   const total2 = roundClean(d20_2 + parsedRoll.modifier);
   const isAttackCrit = parsedRoll.rollType === "attack" && (Boolean(parsedRoll.isCrit) || d20_1 === 20 || d20_2 === 20);
 
+  let fallbackReason = "";
+  const isHijackableType = parsedRoll.rollType === "attack" || parsedRoll.rollType === "spell" || parsedRoll.rollType === "damage" || parsedRoll.rollType === "heal";
+  if (isHijackableType) {
+    if (!actor) fallbackReason = `no-actor:${parsedRoll.characterName}`;
+    else if (!cleanAction) fallbackReason = "no-action";
+    else if (!activeSocket) fallbackReason = "no-socket";
+  }
+
   // Hijack DDB attack, spell, heal, and save-spell damage rolls into Dice Stuff's full execution engine if a matching config or quick macro exists
-  if ((parsedRoll.rollType === "attack" || parsedRoll.rollType === "spell" || parsedRoll.rollType === "damage" || parsedRoll.rollType === "heal") && actor && cleanAction && activeSocket) {
-    const quickMacroProfiles = (typeof window !== "undefined" && window.CustomRolls?.getProfileData?.(actor, "quickMacroProfiles"))
-      || actor?.getFlag?.("world", "quickMacroProfiles")
-      || {};
-    const attackConfigs = (typeof window !== "undefined" && window.CustomRolls?.getProfileData?.(actor, "attackConfigs"))
-      || actor?.getFlag?.("world", "attackConfigs")
-      || {};
-    const spellConfigs = (typeof window !== "undefined" && window.CustomRolls?.getProfileData?.(actor, "spellConfigs"))
-      || actor?.getFlag?.("world", "spellConfigs")
-      || {};
+  if (isHijackableType && actor && cleanAction && activeSocket) {
+    const mergeProfileSources = (category) => ({
+      ...(actor?.getFlag?.("world", category) || {}),
+      ...((typeof window !== "undefined" && window.CustomRolls?.getProfileData?.(actor, category)) || {})
+    });
+    const quickMacroProfiles = mergeProfileSources("quickMacroProfiles");
+    const attackConfigs = mergeProfileSources("attackConfigs");
+    const spellConfigs = mergeProfileSources("spellConfigs");
 
     const actorIdPrefix = `${actor.id}_`.toLowerCase();
     const actorNamePrefix = `${String(actor.name || "").trim().toLowerCase()}:`;
@@ -2856,8 +2879,15 @@ export async function postDdbRollToFoundry(parsedRoll) {
           if (stripActorPrefix && kLower.startsWith(actorIdPrefix)) {
             kLower = kLower.slice(actorIdPrefix.length);
           }
-          const tLower = String(cfg.chatCardTitle || cfg.macroName || cfg.spellName || "").trim().toLowerCase();
-          if (isNameMatch(kLower, allowParenFallback) || isNameMatch(tLower, allowParenFallback)) {
+          const candidates = [kLower, cfg.chatCardTitle, cfg.macroName, cfg.spellName];
+          if (candidates.some((cand) => isNameMatch(cand, allowParenFallback))) {
+            return cfg;
+          }
+        }
+      }
+      if (matchingItem?.id) {
+        for (const [, cfg] of entries) {
+          if (cfg && typeof cfg === "object" && cfg.itemId && String(cfg.itemId) === String(matchingItem.id)) {
             return cfg;
           }
         }
@@ -3004,7 +3034,15 @@ export async function postDdbRollToFoundry(parsedRoll) {
       await activeSocket.executeAsGM(handlerName, hijackConfig, actor.id, rollUserId);
       recordDdbDiagnosticRoll(parsedRoll, "hijacked");
       return { hijacked: true, handler: handlerName, actorId: actor.id, actionName: parsedRoll.actionName };
+    } else if (!fallbackReason) {
+      fallbackReason = parsedRoll.rollType === "damage"
+        ? "weapon-damage-fallback"
+        : `no-config:${parsedRoll.actionName}`;
     }
+  }
+
+  if (fallbackReason && isHijackableType) {
+    console.warn(`[${MODULE_ID}] DDB roll "${parsedRoll.actionName}" (${parsedRoll.rollType}) using fallback (${fallbackReason})`);
   }
 
   // Auto-roll damage for attacks if matching item exists (for card display, without pushing to 3D dice)
@@ -3029,10 +3067,20 @@ export async function postDdbRollToFoundry(parsedRoll) {
             ? ` - ${Math.abs(parsedRoll.modifier)}`
             : "";
         const singleD20Formula = `1d20${modStr}`;
+        const bonusFormulaPart = bonusDice.map((d) => `1${d.dieType}`).join(" + ");
+        const box1Formula = bonusFormulaPart ? `1d20 + ${bonusFormulaPart}${modStr}` : singleD20Formula;
 
         // Primary roll (Box 1)
-        evaluatedRoll1 = await new Roll(singleD20Formula).evaluate();
-        injectD20IntoRoll(evaluatedRoll1, d20_1, total1);
+        evaluatedRoll1 = await new Roll(box1Formula).evaluate();
+        if (bonusDice.length > 0) {
+          injectDiceIntoRoll(
+            evaluatedRoll1,
+            [{ dieType: "d20", dieValue: d20_1, dropped: false }, ...bonusDice],
+            total1
+          );
+        } else {
+          injectD20IntoRoll(evaluatedRoll1, d20_1, total1);
+        }
         finalRolls.push(evaluatedRoll1);
 
         // Companion roll (Box 2: +/- Adv)
@@ -3058,7 +3106,10 @@ export async function postDdbRollToFoundry(parsedRoll) {
         if (rollData.mod === undefined) rollData.mod = abilityMod;
 
         // Evaluate base damage roll, then enforce Beyond20's exact dice faces when pairedDamage is present
-        const dmgRoll = await new Roll(rawDmgFormula, rollData).evaluate();
+        const evalDmgFormula = (pairedDmg?.formula && pairedDmg?.dice?.length > 0)
+          ? pairedDmg.formula
+          : rawDmgFormula;
+        const dmgRoll = await new Roll(evalDmgFormula, rollData).evaluate();
         if (pairedDmg) {
           injectDiceIntoRoll(dmgRoll, pairedDmg.dice, Number(pairedDmg.total));
         }
@@ -3189,7 +3240,7 @@ export async function postDdbRollToFoundry(parsedRoll) {
       }
     }
   });
-  recordDdbDiagnosticRoll(parsedRoll, "fallback");
+  recordDdbDiagnosticRoll(parsedRoll, "fallback", null, fallbackReason);
 }
 
 /**
