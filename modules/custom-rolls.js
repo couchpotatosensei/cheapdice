@@ -1592,7 +1592,7 @@ export function initCustomRolls() {
         proficientToolsHtml.push(`
         <div class="sheet-entry-row" data-key="${t.key}" data-type="tool" style="display: flex; align-items: center; justify-content: space-between; padding: 2px 2px; border-bottom: 1px solid #f0f0f0; cursor: pointer;">
           <span class="entry-label" style="font-size: 1.05em; color: #2b3a4a; display: flex; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-            ${profMarker}${t.name} <small style="color: #888; margin-left: 2px; font-size: 0.8em;">(${t.ability.toUpperCase()})</small>
+            ${profMarker}<span>${t.name}</span><small style="color: #888; margin-left: 4px; font-size: 0.8em;">(${t.ability.toUpperCase()})</small>
           </span>
           <button type="button" class="roll-btn-v2" data-type="tool" data-key="${t.key}" style="width: 34px; height: 20px; font-size: 0.82em; font-weight: 700; padding: 0; border: 1px solid #c0c6ce; background: #fff; border-radius: 3px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-align: center; flex-shrink: 0; margin-left: 4px;">
             ${formatSign(t.bonus)}
