@@ -151,9 +151,17 @@ function normalizeToolText(str) {
 }
 
 function formatToolKeyLabel(key) {
-  return String(key || "Tool")
+  let str = String(key || "Tool")
     .replace(/[_-]+/g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/([a-z])([A-Z])/g, "$1 $2");
+  const suffixRe = /([a-z])(tools?|supplies|kits?|sets?|utensils|instruments?|harvesting|crafting|brewing|alchemy|smithing|carving|weaving|tinkering|forging|fishing|mining|cooking|hunting|tracking|lockpicking|fingerprint)\b/gi;
+  let prev;
+  do {
+    prev = str;
+    str = str.replace(suffixRe, "$1 $2");
+  } while (str !== prev);
+  return str
+    .replace(/\s+/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase())
     .trim();
 }
@@ -244,21 +252,28 @@ export function getActorToolEntries(
     const rawKey = sysEntry?.rawKey || key;
     const cfgMeta = resolveConfigToolMeta(configTools?.[key] || configTools?.[rawKey]);
     const baseMeta = STANDARD_TOOLS[key] || EXTRA_TOOL_METADATA[key] || null;
-    const name = String(sysTool?.label || baseMeta?.name || cfgMeta.name || formatToolKeyLabel(key)).trim();
-    if (isExcludedWeaponKey(key, name)) continue;
-    const normName = normalizeToolText(name);
+    const explicitLabel = String(sysTool?.label || baseMeta?.name || cfgMeta.name || "").trim();
+    if (isExcludedWeaponKey(key, explicitLabel || key)) continue;
     const normKey = normalizeToolText(key);
+    const compactKey = normKey.replace(/\s+/g, "");
+    const normExplicit = normalizeToolText(explicitLabel);
+    const compactExplicit = normExplicit.replace(/\s+/g, "");
 
     const toolItem = toolItems.find((item) => {
       const baseItem = canonicalizeKey(normalizeToolText(item.system?.type?.baseItem));
       if (baseItem && baseItem === normKey) return true;
       const itemNorm = normalizeToolText(item.name);
       if (!itemNorm) return false;
-      if (itemNorm === normName || itemNorm === normKey) return true;
-      return Boolean(normName && (itemNorm.includes(normName) || normName.includes(itemNorm)));
+      if (itemNorm === normKey || (normExplicit && itemNorm === normExplicit)) return true;
+      const itemCompact = itemNorm.replace(/\s+/g, "");
+      if (itemCompact === compactKey || (compactExplicit && itemCompact === compactExplicit)) return true;
+      return Boolean(normExplicit && (itemNorm.includes(normExplicit) || normExplicit.includes(itemNorm)));
     }) || null;
 
     if (toolItem?.id) matchedItemIds.add(toolItem.id);
+
+    const name = String(explicitLabel || toolItem?.name || formatToolKeyLabel(key)).trim();
+    if (isExcludedWeaponKey(key, name)) continue;
 
     const ability = unwrapToolAbility(
       sysTool?.ability ?? toolItem?.system?.ability ?? cfgMeta.ability ?? baseMeta?.ability,

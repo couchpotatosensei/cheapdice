@@ -157,4 +157,29 @@ describe("Tool proficiency resolution", () => {
     assert.equal(keys.includes("club"), false);
     assert.equal(keys.includes("woodcarver"), true);
   });
+
+  it("formats concatenated lowercase tool keys with spaces and matches space-stripped tool items", () => {
+    const actor = makeActor({
+      prof: 3,
+      tools: {
+        monsterharvestingtools: { value: 1, ability: "wis" },
+        tattooingtools: { value: 1, ability: "dex" }
+      },
+      items: [
+        { id: "mht1", type: "tool", name: "Monster Harvesting Tools", system: { value: 1, ability: "wis" } }
+      ]
+    });
+
+    const entries = getActorToolEntries(actor, {});
+    const mht = entries.find((e) => e.key === "monsterharvestingtools");
+    const tattoo = entries.find((e) => e.key === "tattooingtools");
+
+    assert.equal(mht?.name, "Monster Harvesting Tools");
+    assert.equal(mht?.isProficient, true);
+    assert.equal(mht?.bonus, 4); // 1 wis + 3 pb
+    assert.equal(entries.some((e) => e.key === "item_mht1"), false);
+
+    assert.equal(tattoo?.name, "Tattooing Tools");
+    assert.equal(tattoo?.isProficient, true);
+  });
 });
