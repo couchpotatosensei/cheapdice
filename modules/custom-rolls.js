@@ -1,6 +1,6 @@
 import { MODULE_ID, SETTINGS, FLAGS } from "../src/constants.js";
 import { getButtonInfo, runHudButtonSlot } from "./token-hud.js";
-import { getActorSpellBonuses } from "./socket-handlers.js";
+import { getActorSpellBonuses, getActorToolEntries, resolveToolCheckData } from "./socket-handlers.js";
 import { normalizeSpell, getSpellQuirk, loadSpellQuirks } from "./spell-adapter.js";
 
 if (typeof window !== "undefined") {
@@ -29,6 +29,100 @@ function getSetting(key, fallback = true) {
     return game.settings.get("cheapdice", key);
   }
   return fallback;
+}
+
+/**
+ * Capture transient spell inspector input state from a rendered `#inspector-spell` container.
+ * @param {HTMLElement|null} container
+ * @returns {object|null}
+ */
+export function captureSpellInspectorDraft(container) {
+  if (!container?.querySelector) return null;
+  const castLevelEl = container.querySelector("#castLevelSelect");
+  const deductSlotEl = container.querySelector("#deductSlotToggle");
+  const chargeSourceEl = container.querySelector("#deductChargeSourceSelect");
+  const chargeToggleEl = container.querySelector("#deductChargeToggle") || container.querySelector(".deduct-charge-toggle");
+  const chargeCostEl = container.querySelector("#deductChargeCostInput");
+
+  if (!castLevelEl && !deductSlotEl && !chargeSourceEl && !chargeToggleEl) return null;
+
+  return {
+    castLevel: castLevelEl ? String(castLevelEl.value ?? "") : null,
+    deductSlot: deductSlotEl ? Boolean(deductSlotEl.checked) : null,
+    deductChargeSourceId: chargeSourceEl ? String(chargeSourceEl.value ?? "") : null,
+    deductCharge: chargeToggleEl ? Boolean(chargeToggleEl.checked) : null,
+    deductChargeCost: chargeCostEl ? String(chargeCostEl.value ?? "") : null
+  };
+}
+
+/**
+ * Restore previously captured spell inspector input state onto a rendered `#inspector-spell` container.
+ * Respects disabled controls (e.g. D&D Beyond slot lock or exhausted item charges) and mutual exclusion.
+ * @param {HTMLElement|null} container
+ * @param {object|null} draft
+ */
+export function applySpellInspectorDraft(container, draft) {
+  if (!container?.querySelector || !draft) return;
+
+  const castLevelEl = container.querySelector("#castLevelSelect");
+  if (castLevelEl && draft.castLevel != null) {
+    if (castLevelEl.tagName === "SELECT") {
+      const hasOption = Array.from(castLevelEl.options || []).some((opt) => opt.value === String(draft.castLevel));
+      if (hasOption) castLevelEl.value = String(draft.castLevel);
+    }
+  }
+
+  const chargeSourceEl = container.querySelector("#deductChargeSourceSelect");
+  let chargeToggleEl = container.querySelector("#deductChargeToggle") || container.querySelector(".deduct-charge-toggle");
+  let chargeCostEl = container.querySelector("#deductChargeCostInput");
+  const chargeRowEl = container.querySelector("#charge-deduct-row");
+
+  if (chargeSourceEl && draft.deductChargeSourceId != null) {
+    const opt = Array.from(chargeSourceEl.options || []).find((o) => o.value === String(draft.deductChargeSourceId));
+    if (opt) {
+      chargeSourceEl.value = String(draft.deductChargeSourceId);
+      const cur = Number(opt.dataset?.cur ?? opt.getAttribute("data-cur")) || 0;
+      const max = Number(opt.dataset?.max ?? opt.getAttribute("data-max")) || 1;
+      const cost = Number(opt.dataset?.cost ?? opt.getAttribute("data-cost")) || 1;
+      const isDisabled = cur < cost;
+      if (chargeToggleEl) {
+        chargeToggleEl.setAttribute("data-item-id", opt.value);
+        chargeToggleEl.disabled = isDisabled;
+        if (chargeToggleEl.style) chargeToggleEl.style.cursor = isDisabled ? "not-allowed" : "pointer";
+        if (isDisabled) chargeToggleEl.checked = false;
+      }
+      if (chargeCostEl) {
+        chargeCostEl.max = String(max);
+        chargeCostEl.value = String(cost);
+        chargeCostEl.disabled = isDisabled;
+      }
+      if (chargeRowEl?.style) {
+        chargeRowEl.style.opacity = isDisabled ? "0.5" : "1";
+      }
+    }
+  }
+
+  if (chargeToggleEl && typeof draft.deductCharge === "boolean" && !chargeToggleEl.disabled) {
+    chargeToggleEl.checked = draft.deductCharge;
+  }
+
+  if (chargeCostEl && draft.deductChargeCost != null && draft.deductChargeCost !== "" && !chargeCostEl.disabled) {
+    chargeCostEl.value = String(draft.deductChargeCost);
+  }
+
+  const deductSlotEl = container.querySelector("#deductSlotToggle");
+  if (deductSlotEl && typeof draft.deductSlot === "boolean" && !deductSlotEl.disabled) {
+    deductSlotEl.checked = draft.deductSlot;
+  }
+
+  // Enforce mutual exclusion between slot deduction and charge deduction
+  if (deductSlotEl?.checked && chargeToggleEl?.checked) {
+    if (draft.deductCharge) {
+      deductSlotEl.checked = false;
+    } else {
+      chargeToggleEl.checked = false;
+    }
+  }
 }
 
 // --- Persistent Profile Storage Helpers ---
@@ -873,34 +967,6 @@ export function initCustomRolls() {
 
     const storedProfiles = window.CustomRolls.getProfileData(actor, "d20Profiles") || actor.getFlag("world", "d20Profiles") || {};
 
-    const TOOLS = {
-      alchemist: { name: "Alchemist Supplies", ability: "int", desc: "Utilize: Identify a substance (DC 15), or start a fire (DC 15)\n\nCraft: Acid, Alchemist’s Fire, Component Pouch, Oil, Paper, Perfume" },
-      brewer: { name: "Brewer's Supplies", ability: "int", desc: "Utilize: Detect poisoned drink (DC 15), or identify alcohol (DC 10)\n\nCraft: Antitoxin" },
-      calligrapher: { name: "Calligrapher's Supplies", ability: "dex", desc: "Utilize: Write text with impressive flourishes that guard against forgery (DC 15)\n\nCraft: Ink, Spell Scroll" },
-      carpenter: { name: "Carpenter's Tools", ability: "str", desc: "Utilize: Seal or pry open a door or container (DC 20)\n\nCraft: Club, Greatclub, Quarterstaff, Barrel, Chest, Ladder, Pole, Portable Ram, Torch" },
-      cartographer: { name: "Cartographer's Tools", ability: "wis", desc: "Utilize: Draft a map of a small area (DC 15)\n\nCraft: Map" },
-      cobbler: { name: "Cobbler's Tools", ability: "dex", desc: "Utilize: Modify footwear to give Advantage on the wearer’s next Dexterity (Acrobatics) check (DC 10)\n\nCraft: Climber’s Kit" },
-      cook: { name: "Cook's Utensils", ability: "wis", desc: "Utilize: Improve food’s flavor (DC 10), or detect spoiled or poisoned food (DC 15)\n\nCraft: Rations" },
-      disguise: { name: "Disguise Kit", ability: "cha", desc: "Utilize: Apply makeup (DC 10)\n\nCraft: Costume" },
-      forgery: { name: "Forgery Kit", ability: "dex", desc: "Utilize: Mimic 10 or fewer words of someone else’s handwriting (DC 15), or duplicate a wax seal (DC 20)" },
-      gaming: { name: "Gaming Set", ability: "wis", desc: "Utilize: Discern whether someone is cheating (DC 10), or win the game (DC 20)" },
-      glassblower: { name: "Glassblower's Tools", ability: "int", desc: "Utilize: Discern what a glass object held in the past 24 hours (DC 15)\n\nCraft: Glass Bottle, Magnifying Glass, Spyglass, Vial" },
-      herbalism: { name: "Herbalism Kit", ability: "int", desc: "Utilize: Identify a plant (DC 10)\n\nCraft: Antitoxin, Candle, Healer’s Kit, Potion of Healing" },
-      jeweler: { name: "Jeweler's Tools", ability: "int", desc: "Utilize: Discern a gem’s value (DC 15)\n\nCraft: Arcane Focus, Holy Symbol" },
-      leatherworker: { name: "Leatherworker's Tools", ability: "dex", desc: "Utilize: Add a design to a leather item (DC 10)\n\nCraft: Sling, Whip, Hide Armor, Leather Armor, Studded Leather Armor, Backpack, Crossbow Bolt Case, Map or Scroll Case, Parchment, Pouch, Quiver, Waterskin" },
-      mason: { name: "Mason's Tools", ability: "str", desc: "Utilize: Chisel a symbol or hole in stone (DC 10)\n\nCraft: Block and Tackle" },
-      musical: { name: "Musical Instrument", ability: "cha", desc: "Utilize: Play a known tune (DC 10), or improvise a song (DC 15)" },
-      navigator: { name: "Navigator's Tools", ability: "wis", desc: "Utilize: Plot a course (DC 10), or determine position by stargazing (DC 15)" },
-      painter: { name: "Painter's Supplies", ability: "wis", desc: "Utilize: Paint a recognizable image of something you’ve seen (DC 10)\n\nCraft: Druidic Focus, Holy Symbol" },
-      poisoner: { name: "Poisoner's Kit", ability: "int", desc: "Utilize: Detect a poisoned object (DC 10)" },
-      potter: { name: "Potter's Tools", ability: "int", desc: "Utilize: Discern what a ceramic object held in the past 24 hours (DC 15)\n\nCraft: Jug, Lamp" },
-      smith: { name: "Smith's Tools", ability: "str", desc: "Utilize: Pry open a door or container (DC 20)\n\nCraft: Any Melee weapon (except Club, Greatclub, Quarterstaff, and Whip), Medium armor (except Hide), Heavy armor, Ball Bearings, Bucket, Caltrops, Chain, Crowbar, Firearm Bullets, Grappling Hook, Iron Pot, Iron Spikes, Sling Bullets" },
-      thieves: { name: "Thieves' Tools", ability: "dex", desc: "Utilize: Pick a lock (DC 15), or disarm a trap (DC 15)" },
-      tinker: { name: "Tinker's Tools", ability: "dex", desc: "Utilize: Assemble a Tiny item composed of scrap, which falls apart in 1 minute (DC 20)\n\nCraft: Musket, Pistol, Bell, Bullseye Lantern, Flask, Hooded Lantern, Hunting Trap, Lock, Manacles, Mirror, Shovel, Signal Whistle, Tinderbox" },
-      weaver: { name: "Weaver's Tools", ability: "dex", desc: "Utilize: Mend a tear in clothing (DC 10), or sew a Tiny design (DC 10)\n\nCraft: Padded Armor, Basket, Bedroll, Blanket, Fine Clothes, Net, Robe, Rope, Sack, String, Tent, Traveler's Clothes" },
-      woodcarver: { name: "Woodcarver's Tools", ability: "dex", desc: "Utilize: Carve a pattern in wood (DC 10)\n\nCraft: Club, Greatclub, Quarterstaff, Ranged weapons (except Pistol, Musket, and Sling), Arcane Focus, Arrows, Bolts, Druidic Focus, Ink Pen, Needles" }
-    };
-
     const DESCRIPTIONS = {
       acr: "Stay on your feet in a tricky situation, or perform an acrobatic stunt.",
       ani: "Calm or train an animal, or get an animal to behave in a certain way.",
@@ -983,15 +1049,9 @@ export function initCustomRolls() {
       }
     });
 
-    const toolEntries = Object.entries(TOOLS).sort((a, b) => a[1].name.localeCompare(b[1].name));
+    const toolEntries = getActorToolEntries(actor);
     const toolOptionsHtml = [
-      ...toolEntries.map(([k, t]) => {
-        const abilMod = getNumericValue(actor.system.abilities?.[t.ability]?.mod, 0);
-        const toolItem = actor.items.find(i => i.type === "tool" && i.name.toLowerCase().includes(t.name.toLowerCase().split("'")[0]));
-        const isProf = actor.system.tools?.[k]?.proficient || toolItem?.system?.proficient || 0;
-        const bonus = abilMod + (isProf ? pb * (isProf === 2 ? 2 : 1) : 0);
-        return `<option value="${k}">${t.name} (${t.ability.toUpperCase()}) ${formatSign(bonus)}</option>`;
-      }),
+      ...toolEntries.map((t) => `<option value="${t.key}">${t.name} (${t.ability.toUpperCase()}) ${formatSign(t.bonus)}</option>`),
       ...(customTests["tool"] || [])
     ].join('');
 
@@ -1174,9 +1234,9 @@ export function initCustomRolls() {
             descSubtitle.text("Skill Check");
             descBody.text(DESCRIPTIONS[choice] || "No description available.");
           } else if (selectedType === 'tool') {
-            const tool = TOOLS[choice];
+            const tool = resolveToolCheckData(actor, choice);
             descTitle.text(tool?.name || "Tool");
-            descSubtitle.text(`${tool?.ability.toUpperCase()} Tool Check`);
+            descSubtitle.text(`${(tool?.ability || "dex").toUpperCase()} Tool Check`);
             descBody.text(tool?.desc || "No description available.");
           } else if (selectedType === 'save') {
             const abilName = ABILITIES[choice] || choice?.toUpperCase();
@@ -1293,34 +1353,6 @@ export function initCustomRolls() {
     }
 
     const storedProfiles = window.CustomRolls.getProfileData?.(actor, "d20ProfilesV2") || actor.getFlag("world", "d20ProfilesV2") || {};
-
-    const TOOLS = {
-      alchemist: { name: "Alchemist Supplies", ability: "int", desc: "Utilize: Identify a substance (DC 15), or start a fire (DC 15)\n\nCraft: Acid, Alchemist’s Fire, Component Pouch, Oil, Paper, Perfume" },
-      brewer: { name: "Brewer's Supplies", ability: "int", desc: "Utilize: Detect poisoned drink (DC 15), or identify alcohol (DC 10)\n\nCraft: Antitoxin" },
-      calligrapher: { name: "Calligrapher's Supplies", ability: "dex", desc: "Utilize: Write text with impressive flourishes that guard against forgery (DC 15)\n\nCraft: Ink, Spell Scroll" },
-      carpenter: { name: "Carpenter's Tools", ability: "str", desc: "Utilize: Seal or pry open a door or container (DC 20)\n\nCraft: Club, Greatclub, Quarterstaff, Barrel, Chest, Ladder, Pole, Portable Ram, Torch" },
-      cartographer: { name: "Cartographer's Tools", ability: "wis", desc: "Utilize: Draft a map of a small area (DC 15)\n\nCraft: Map" },
-      cobbler: { name: "Cobbler's Tools", ability: "dex", desc: "Utilize: Modify footwear to give Advantage on the wearer’s next Dexterity (Acrobatics) check (DC 10)\n\nCraft: Climber’s Kit" },
-      cook: { name: "Cook's Utensils", ability: "wis", desc: "Utilize: Improve food’s flavor (DC 10), or detect spoiled or poisoned food (DC 15)\n\nCraft: Rations" },
-      disguise: { name: "Disguise Kit", ability: "cha", desc: "Utilize: Apply makeup (DC 10)\n\nCraft: Costume" },
-      forgery: { name: "Forgery Kit", ability: "dex", desc: "Utilize: Mimic 10 or fewer words of someone else’s handwriting (DC 15), or duplicate a wax seal (DC 20)" },
-      gaming: { name: "Gaming Set", ability: "wis", desc: "Utilize: Discern whether someone is cheating (DC 10), or win the game (DC 20)" },
-      glassblower: { name: "Glassblower's Tools", ability: "int", desc: "Utilize: Discern what a glass object held in the past 24 hours (DC 15)\n\nCraft: Glass Bottle, Magnifying Glass, Spyglass, Vial" },
-      herbalism: { name: "Herbalism Kit", ability: "int", desc: "Utilize: Identify a plant (DC 10)\n\nCraft: Antitoxin, Candle, Healer’s Kit, Potion of Healing" },
-      jeweler: { name: "Jeweler's Tools", ability: "int", desc: "Utilize: Discern a gem’s value (DC 15)\n\nCraft: Arcane Focus, Holy Symbol" },
-      leatherworker: { name: "Leatherworker's Tools", ability: "dex", desc: "Utilize: Add a design to a leather item (DC 10)\n\nCraft: Sling, Whip, Hide Armor, Leather Armor, Studded Leather Armor, Backpack, Crossbow Bolt Case, Map or Scroll Case, Parchment, Pouch, Quiver, Waterskin" },
-      mason: { name: "Mason's Tools", ability: "str", desc: "Utilize: Chisel a symbol or hole in stone (DC 10)\n\nCraft: Block and Tackle" },
-      musical: { name: "Musical Instrument", ability: "cha", desc: "Utilize: Play a known tune (DC 10), or improvise a song (DC 15)" },
-      navigator: { name: "Navigator's Tools", ability: "wis", desc: "Utilize: Plot a course (DC 10), or determine position by stargazing (DC 15)" },
-      painter: { name: "Painter's Supplies", ability: "wis", desc: "Utilize: Paint a recognizable image of something you’ve seen (DC 10)\n\nCraft: Druidic Focus, Holy Symbol" },
-      poisoner: { name: "Poisoner's Kit", ability: "int", desc: "Utilize: Detect a poisoned object (DC 10)" },
-      potter: { name: "Potter's Tools", ability: "int", desc: "Utilize: Discern what a ceramic object held in the past 24 hours (DC 15)\n\nCraft: Jug, Lamp" },
-      smith: { name: "Smith's Tools", ability: "str", desc: "Utilize: Pry open a door or container (DC 20)\n\nCraft: Any Melee weapon (except Club, Greatclub, Quarterstaff, and Whip), Medium armor (except Hide), Heavy armor, Ball Bearings, Bucket, Caltrops, Chain, Crowbar, Firearm Bullets, Grappling Hook, Iron Pot, Iron Spikes, Sling Bullets" },
-      thieves: { name: "Thieves' Tools", ability: "dex", desc: "Utilize: Pick a lock (DC 15), or disarm a trap (DC 15)" },
-      tinker: { name: "Tinker's Tools", ability: "dex", desc: "Utilize: Assemble a Tiny item composed of scrap, which falls apart in 1 minute (DC 20)\n\nCraft: Musket, Pistol, Bell, Bullseye Lantern, Flask, Hooded Lantern, Hunting Trap, Lock, Manacles, Mirror, Shovel, Signal Whistle, Tinderbox" },
-      weaver: { name: "Weaver's Tools", ability: "dex", desc: "Utilize: Mend a tear in clothing (DC 10), or sew a Tiny design (DC 10)\n\nCraft: Padded Armor, Basket, Bedroll, Blanket, Fine Clothes, Net, Robe, Rope, Sack, String, Tent, Traveler's Clothes" },
-      woodcarver: { name: "Woodcarver's Tools", ability: "dex", desc: "Utilize: Carve a pattern in wood (DC 10)\n\nCraft: Club, Greatclub, Quarterstaff, Ranged weapons (except Pistol, Musket, and Sling), Arcane Focus, Arrows, Bolts, Druidic Focus, Ink Pen, Needles" }
-    };
 
     const DESCRIPTIONS = {
       acr: "Stay on your feet in a tricky situation, or perform an acrobatic stunt.",
@@ -1553,26 +1585,22 @@ export function initCustomRolls() {
     const proficientToolsHtml = [];
     const nonProficientToolsHtml = [];
 
-    Object.entries(TOOLS).sort((a, b) => a[1].name.localeCompare(b[1].name)).forEach(([k, t]) => {
-      const abilMod = getNumericValue(actor.system.abilities?.[t.ability]?.mod, 0);
-      const toolItem = actor.items.find(i => i.type === "tool" && i.name.toLowerCase().includes(t.name.toLowerCase().split("'")[0]));
-      const isProf = actor.system.tools?.[k]?.proficient || toolItem?.system?.proficient || 0;
-      const bonus = abilMod + (isProf ? pb * (isProf === 2 ? 2 : 1) : 0);
-
-      if (isProf) {
-        const profMarker = getProfMarker(isProf === 2 ? 2 : (isProf === 0.5 ? 0.5 : 1));
+    getActorToolEntries(actor).forEach((t) => {
+      if (t.isProficient) {
+        const markerLevel = t.profLevel >= 2 ? 2 : (t.profLevel === 0.5 ? 0.5 : 1);
+        const profMarker = getProfMarker(markerLevel);
         proficientToolsHtml.push(`
-        <div class="sheet-entry-row" data-key="${k}" data-type="tool" style="display: flex; align-items: center; justify-content: space-between; padding: 2px 2px; border-bottom: 1px solid #f0f0f0; cursor: pointer;">
+        <div class="sheet-entry-row" data-key="${t.key}" data-type="tool" style="display: flex; align-items: center; justify-content: space-between; padding: 2px 2px; border-bottom: 1px solid #f0f0f0; cursor: pointer;">
           <span class="entry-label" style="font-size: 1.05em; color: #2b3a4a; display: flex; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
             ${profMarker}${t.name} <small style="color: #888; margin-left: 2px; font-size: 0.8em;">(${t.ability.toUpperCase()})</small>
           </span>
-          <button type="button" class="roll-btn-v2" data-type="tool" data-key="${k}" style="width: 34px; height: 20px; font-size: 0.82em; font-weight: 700; padding: 0; border: 1px solid #c0c6ce; background: #fff; border-radius: 3px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-align: center; flex-shrink: 0; margin-left: 4px;">
-            ${formatSign(bonus)}
+          <button type="button" class="roll-btn-v2" data-type="tool" data-key="${t.key}" style="width: 34px; height: 20px; font-size: 0.82em; font-weight: 700; padding: 0; border: 1px solid #c0c6ce; background: #fff; border-radius: 3px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-align: center; flex-shrink: 0; margin-left: 4px;">
+            ${formatSign(t.bonus)}
           </button>
         </div>
       `);
       } else {
-        nonProficientToolsHtml.push(`<option value="${k}">${t.name} (${t.ability.toUpperCase()}) ${formatSign(bonus)}</option>`);
+        nonProficientToolsHtml.push(`<option value="${t.key}">${t.name} (${t.ability.toUpperCase()}) ${formatSign(t.bonus)}</option>`);
       }
     });
 
@@ -1730,9 +1758,9 @@ Click a numbered modifier badge to execute a roll.</div>
             descSubtitle.text("Skill Check");
             descBody.text(DESCRIPTIONS[key] || "No description available.");
           } else if (type === "tool") {
-            const tool = TOOLS[key];
+            const tool = resolveToolCheckData(actor, key);
             descTitle.text(tool?.name || "Tool");
-            descSubtitle.text(`${tool?.ability?.toUpperCase()} Tool Check`);
+            descSubtitle.text(`${(tool?.ability || "dex").toUpperCase()} Tool Check`);
             descBody.text(tool?.desc || "No description available.");
           } else if (type === "save") {
             const abilKey = key.replace("save_", "");
@@ -4747,7 +4775,9 @@ Click a numbered modifier badge to execute a roll.</div>
             </div>
 
             <!-- Spell Slots Tracker Card -->
-            ${getSpellSlotsTrackerHtml()}
+            <div id="spell-slots-tracker-container">
+              ${getSpellSlotsTrackerHtml()}
+            </div>
           </div>
 
         </div>
@@ -7084,7 +7114,7 @@ Click a numbered modifier badge to execute a roll.</div>
                   const urlVal = String(subHtml.find("#gm-ddb-char-url").val() || "").trim();
                   await actor.setFlag(MODULE_ID, FLAGS.DDB_CHARACTER_URL, urlVal);
                   ui.notifications?.info?.(`Saved DDB character link for ${actor.name}.`);
-                  html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+                  renderSpellInspector();
                   html.find("#section-spell").html(renderSpellCards());
                   updateCardStyles();
                 });
@@ -7115,6 +7145,37 @@ Click a numbered modifier badge to execute a roll.</div>
         const inspectorD20 = html.find("#inspector-d20");
         const inspectorWeapon = html.find("#inspector-weapon");
         const inspectorSpell = html.find("#inspector-spell");
+        window.CustomRolls._spellInspectorDrafts = window.CustomRolls._spellInspectorDrafts || {};
+
+        const getSpellDraftKey = (key = selectedSpellKey) => `${actor?.id || "actor"}:${key || ""}`;
+        const saveCurrentSpellDraft = () => {
+          if (!selectedSpellKey) return;
+          const draft = captureSpellInspectorDraft(inspectorSpell[0]);
+          if (draft) {
+            window.CustomRolls._spellInspectorDrafts[getSpellDraftKey(selectedSpellKey)] = draft;
+          }
+        };
+        const restoreCurrentSpellDraft = () => {
+          if (!selectedSpellKey) return;
+          const draft = window.CustomRolls._spellInspectorDrafts[getSpellDraftKey(selectedSpellKey)];
+          if (draft) {
+            applySpellInspectorDraft(inspectorSpell[0], draft);
+          }
+        };
+        const renderSpellInspector = ({ preserveCurrent = true } = {}) => {
+          if (preserveCurrent) saveCurrentSpellDraft();
+          inspectorSpell.html(getSelectedSpellInspectorHtml());
+          restoreCurrentSpellDraft();
+        };
+
+        restoreCurrentSpellDraft();
+        inspectorSpell.on(
+          "change",
+          "#castLevelSelect, #deductSlotToggle, #deductChargeSourceSelect, #deductChargeToggle, .deduct-charge-toggle, #deductChargeCostInput",
+          () => {
+            saveCurrentSpellDraft();
+          }
+        );
 
         // Initialize D20 event handlers and Tracking Stuff
         d20Data.setupEvents(html);
@@ -7343,7 +7404,7 @@ Click a numbered modifier badge to execute a roll.</div>
 
             // Live update Spell Slots (e.g., from D&D Beyond auto-sync or sheet edits)
             if (foundry.utils.hasProperty(changes, "system.spells")) {
-              html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+              renderSpellInspector();
               html.find("#section-spell").html(renderSpellCards());
               updateCardStyles();
               dlg._gpUpdateMinSpells?.();
@@ -7402,7 +7463,7 @@ Click a numbered modifier badge to execute a roll.</div>
 
             // Live update Spell Slots & Spell Inspector / Cards (from DDB, sheet, or GM socket)
             if (foundry.utils.hasProperty(changes, "system.spells")) {
-              html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+              renderSpellInspector();
               html.find("#section-spell").html(renderSpellCards());
               updateCardStyles();
             }
@@ -7697,8 +7758,10 @@ Click a numbered modifier badge to execute a roll.</div>
           config.targetIds = Array.from(game.user.targets).map(t => t.id);
           await globalThis.attackSocket.executeAsGM("runSpellAttackRoll", config, actor.id, game.user.id);
 
-          // Live real-time refresh of spell slots, inspector, and tracking stuff after cast
-          html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+          // Clear transient extra modifiers after cast and refresh spell slots/inspector
+          html.find("#spell-extra-atk").val("");
+          html.find("#spell-extra-dmg").val("");
+          renderSpellInspector();
           html.find("#section-spell").html(renderSpellCards());
           updateCardStyles();
           if (typeof window.CustomRolls?._refreshTrackingChips === "function") {
@@ -7801,13 +7864,24 @@ Click a numbered modifier badge to execute a roll.</div>
           }
         });
 
-        // Spell Inspector Sub-Tab Switcher
+        // Spell Inspector Sub-Tab Switcher (in-place toggle to preserve form inputs)
         html.on("click", ".btn-spell-subtab", function (e) {
           e.preventDefault();
           e.stopPropagation();
           inspectorSpellSubTab = $(this).data("subtab") || "details";
           window.CustomRolls._inspectorSpellSubTab = inspectorSpellSubTab;
-          html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+          const isDetails = inspectorSpellSubTab === "details";
+          html.find("#spell-subtab-details").css("display", isDetails ? "flex" : "none");
+          html.find("#spell-subtab-slots").css("display", isDetails ? "none" : "flex");
+          html.find(".btn-spell-subtab").each(function () {
+            const active = ($(this).data("subtab") || "details") === inspectorSpellSubTab;
+            $(this)
+              .toggleClass("active-subtab", active)
+              .css({
+                background: active ? "#7289da" : "#f0f2f5",
+                color: active ? "#fff" : "#555"
+              });
+          });
         });
 
         // Spell Slot Tracker Mode Toggle (Available vs Spent)
@@ -7820,7 +7894,7 @@ Click a numbered modifier badge to execute a roll.</div>
               localStorage.setItem(SPELL_SLOT_MODE_STORAGE_KEY, "spent");
             } catch (_err) { }
           }
-          html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+          renderSpellInspector();
           html.find("#section-spell").html(renderSpellCards());
           updateCardStyles();
         });
@@ -7833,7 +7907,7 @@ Click a numbered modifier badge to execute a roll.</div>
           try {
             await window.CustomRolls?.ddb?.syncSpellSlots?.(actor);
           } finally {
-            html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+            renderSpellInspector();
             html.find("#section-spell").html(renderSpellCards());
             updateCardStyles();
           }
@@ -7911,7 +7985,12 @@ Click a numbered modifier badge to execute a roll.</div>
           try {
             localStorage.setItem(SPELL_SLOT_MODE_STORAGE_KEY, mode);
           } catch (_err) { }
-          html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+          const trackerContainer = html.find("#spell-slots-tracker-container");
+          if (trackerContainer.length) {
+            trackerContainer.html(getSpellSlotsTrackerHtml());
+          } else {
+            renderSpellInspector();
+          }
         });
 
         // Sync charge source dropdown selection with #deductChargeToggle and #deductChargeCostInput
@@ -8320,8 +8399,10 @@ Click a numbered modifier badge to execute a roll.</div>
           config.targetIds = Array.from(game.user.targets).map(t => t.id);
           await globalThis.attackSocket.executeAsGM("runSpellAttackRoll", config, actor.id, game.user.id);
 
-          // Live real-time refresh of spell slots, inspector, and tracking stuff after cast
-          html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+          // Clear transient extra modifiers after cast and refresh spell slots/inspector
+          html.find("#spell-extra-atk").val("");
+          html.find("#spell-extra-dmg").val("");
+          renderSpellInspector();
           html.find("#section-spell").html(renderSpellCards());
           updateCardStyles();
           if (typeof window.CustomRolls?._refreshTrackingChips === "function") {
@@ -8448,10 +8529,11 @@ Click a numbered modifier badge to execute a roll.</div>
         });
 
         html.on("click", ".spell-card", function () {
+          saveCurrentSpellDraft();
           selectedSpellKey = $(this).data("key");
           window.CustomRolls._selectedSpellKey = selectedSpellKey;
           updateCardStyles();
-          html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+          renderSpellInspector({ preserveCurrent: false });
         });
 
         function bindWeaponDragAndDrop() {
@@ -8900,7 +8982,7 @@ Click a numbered modifier badge to execute a roll.</div>
             html.find("#section-spell").html(renderSpellCards());
             bindSpellDragAndDrop();
             updateCardStyles();
-            html.find("#inspector-spell").html(getSelectedSpellInspectorHtml());
+            renderSpellInspector();
           }
           renderSideTabs();
         });
