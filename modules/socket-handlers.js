@@ -67,6 +67,275 @@ export function getActorSpellBonuses(actor, spellAbility) {
   };
 }
 
+export const STANDARD_TOOLS = Object.freeze({
+  alchemist: { name: "Alchemist's Supplies", ability: "int", desc: "Utilize: Identify a substance (DC 15), or start a fire (DC 15)\n\nCraft: Acid, Alchemist’s Fire, Component Pouch, Oil, Paper, Perfume" },
+  brewer: { name: "Brewer's Supplies", ability: "int", desc: "Utilize: Detect poisoned drink (DC 15), or identify alcohol (DC 10)\n\nCraft: Antitoxin" },
+  calligrapher: { name: "Calligrapher's Supplies", ability: "dex", desc: "Utilize: Write text with impressive flourishes that guard against forgery (DC 15)\n\nCraft: Ink, Spell Scroll" },
+  carpenter: { name: "Carpenter's Tools", ability: "str", desc: "Utilize: Seal or pry open a door or container (DC 20)\n\nCraft: Club, Greatclub, Quarterstaff, Barrel, Chest, Ladder, Pole, Portable Ram, Torch" },
+  cartographer: { name: "Cartographer's Tools", ability: "wis", desc: "Utilize: Draft a map of a small area (DC 15)\n\nCraft: Map" },
+  cobbler: { name: "Cobbler's Tools", ability: "dex", desc: "Utilize: Modify footwear to give Advantage on the wearer’s next Dexterity (Acrobatics) check (DC 10)\n\nCraft: Climber’s Kit" },
+  cook: { name: "Cook's Utensils", ability: "wis", desc: "Utilize: Improve food’s flavor (DC 10), or detect spoiled or poisoned food (DC 15)\n\nCraft: Rations" },
+  disguise: { name: "Disguise Kit", ability: "cha", desc: "Utilize: Apply makeup (DC 10)\n\nCraft: Costume" },
+  forgery: { name: "Forgery Kit", ability: "dex", desc: "Utilize: Mimic 10 or fewer words of someone else’s handwriting (DC 15), or duplicate a wax seal (DC 20)" },
+  gaming: { name: "Gaming Set", ability: "wis", desc: "Utilize: Discern whether someone is cheating (DC 10), or win the game (DC 20)" },
+  glassblower: { name: "Glassblower's Tools", ability: "int", desc: "Utilize: Discern what a glass object held in the past 24 hours (DC 15)\n\nCraft: Glass Bottle, Magnifying Glass, Spyglass, Vial" },
+  herbalism: { name: "Herbalism Kit", ability: "int", desc: "Utilize: Identify a plant (DC 10)\n\nCraft: Antitoxin, Candle, Healer’s Kit, Potion of Healing" },
+  jeweler: { name: "Jeweler's Tools", ability: "int", desc: "Utilize: Discern a gem’s value (DC 15)\n\nCraft: Arcane Focus, Holy Symbol" },
+  leatherworker: { name: "Leatherworker's Tools", ability: "dex", desc: "Utilize: Add a design to a leather item (DC 10)\n\nCraft: Sling, Whip, Hide Armor, Leather Armor, Studded Leather Armor, Backpack, Crossbow Bolt Case, Map or Scroll Case, Parchment, Pouch, Quiver, Waterskin" },
+  mason: { name: "Mason's Tools", ability: "str", desc: "Utilize: Chisel a symbol or hole in stone (DC 10)\n\nCraft: Block and Tackle" },
+  musical: { name: "Musical Instrument", ability: "cha", desc: "Utilize: Play a known tune (DC 10), or improvise a song (DC 15)" },
+  navigator: { name: "Navigator's Tools", ability: "wis", desc: "Utilize: Plot a course (DC 10), or determine position by stargazing (DC 15)" },
+  painter: { name: "Painter's Supplies", ability: "wis", desc: "Utilize: Paint a recognizable image of something you’ve seen (DC 10)\n\nCraft: Druidic Focus, Holy Symbol" },
+  poisoner: { name: "Poisoner's Kit", ability: "int", desc: "Utilize: Detect a poisoned object (DC 10)" },
+  potter: { name: "Potter's Tools", ability: "int", desc: "Utilize: Discern what a ceramic object held in the past 24 hours (DC 15)\n\nCraft: Jug, Lamp" },
+  smith: { name: "Smith's Tools", ability: "str", desc: "Utilize: Pry open a door or container (DC 20)\n\nCraft: Any Melee weapon (except Club, Greatclub, Quarterstaff, and Whip), Medium armor (except Hide), Heavy armor, Ball Bearings, Bucket, Caltrops, Chain, Crowbar, Firearm Bullets, Grappling Hook, Iron Pot, Iron Spikes, Sling Bullets" },
+  thieves: { name: "Thieves' Tools", ability: "dex", desc: "Utilize: Pick a lock (DC 15), or disarm a trap (DC 15)" },
+  tinker: { name: "Tinker's Tools", ability: "dex", desc: "Utilize: Assemble a Tiny item composed of scrap, which falls apart in 1 minute (DC 20)\n\nCraft: Musket, Pistol, Bell, Bullseye Lantern, Flask, Hooded Lantern, Hunting Trap, Lock, Manacles, Mirror, Shovel, Signal Whistle, Tinderbox" },
+  weaver: { name: "Weaver's Tools", ability: "dex", desc: "Utilize: Mend a tear in clothing (DC 10), or sew a Tiny design (DC 10)\n\nCraft: Padded Armor, Basket, Bedroll, Blanket, Fine Clothes, Net, Robe, Rope, Sack, String, Tent, Traveler's Clothes" },
+  woodcarver: { name: "Woodcarver's Tools", ability: "dex", desc: "Utilize: Carve a pattern in wood (DC 10)\n\nCraft: Club, Greatclub, Quarterstaff, Ranged weapons (except Pistol, Musket, and Sling), Arcane Focus, Arrows, Bolts, Druidic Focus, Ink Pen, Needles" }
+});
+
+const TOOL_KEY_ALIASES = Object.freeze({
+  alch: "alchemist",
+  brew: "brewer",
+  callig: "calligrapher",
+  carp: "carpenter",
+  cart: "cartographer",
+  cobb: "cobbler",
+  disg: "disguise",
+  forg: "forgery",
+  glass: "glassblower",
+  herb: "herbalism",
+  jewel: "jeweler",
+  leath: "leatherworker",
+  navg: "navigator",
+  paint: "painter",
+  pois: "poisoner",
+  pot: "potter",
+  thief: "thieves",
+  tink: "tinker",
+  weav: "weaver",
+  wood: "woodcarver",
+  chess: "dragonchess",
+  card: "playingcard",
+  vehicle: "land"
+});
+
+const EXTRA_TOOL_METADATA = Object.freeze({
+  land: { name: "Vehicles (Land)", ability: "dex" },
+  water: { name: "Vehicles (Water)", ability: "wis" },
+  air: { name: "Vehicles (Air)", ability: "dex" },
+  space: { name: "Vehicles (Space)", ability: "int" },
+  dice: { name: "Dice Set", ability: "wis" },
+  dragonchess: { name: "Dragonchess Set", ability: "int" },
+  playingcard: { name: "Playing Card Set", ability: "wis" },
+  threedragonante: { name: "Three-Dragon Ante Set", ability: "cha" },
+  bagpipes: { name: "Bagpipes", ability: "cha" },
+  drum: { name: "Drum", ability: "cha" },
+  dulcimer: { name: "Dulcimer", ability: "cha" },
+  flute: { name: "Flute", ability: "cha" },
+  horn: { name: "Horn", ability: "cha" },
+  lute: { name: "Lute", ability: "cha" },
+  lyre: { name: "Lyre", ability: "cha" },
+  panflute: { name: "Pan Flute", ability: "cha" },
+  shawm: { name: "Shawm", ability: "cha" },
+  viol: { name: "Viol", ability: "cha" }
+});
+
+function normalizeToolText(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/['’`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function formatToolKeyLabel(key) {
+  return String(key || "Tool")
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+}
+
+function unwrapToolAbility(val, fallback = "int") {
+  const raw = val instanceof Set ? Array.from(val)[0] : (Array.isArray(val) ? val[0] : val);
+  const str = String(raw || "").toLowerCase().trim();
+  return str || fallback;
+}
+
+function readToolProficiency(obj) {
+  if (!obj || typeof obj !== "object") return 0;
+  const raw = obj.value ?? obj.proficient ?? obj.prof?.multiplier ?? (obj.prof?.hasProficiency ? 1 : 0);
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : (raw ? 1 : 0);
+}
+
+function getToolNumericValue(val, fallback = 0) {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (val && typeof val === "object" && typeof val.value === "number" && Number.isFinite(val.value)) return val.value;
+  const parsed = Number(val);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function resolveConfigToolMeta(cfgTool) {
+  if (!cfgTool) return { name: "", ability: null };
+  if (typeof cfgTool === "string") return { name: cfgTool, ability: null };
+  return {
+    name: String(cfgTool.label || cfgTool.name || "").trim(),
+    ability: unwrapToolAbility(cfgTool.ability, "") || null
+  };
+}
+
+/**
+ * Collects all tool entries for an actor by merging standard 5e tools,
+ * CONFIG.DND5E.tools, actor.system.tools, and embedded `tool` items.
+ * @param {object} actor
+ * @param {object} [configTools]
+ * @returns {Array<{key: string, name: string, ability: string, desc: string, profLevel: number, isProficient: boolean, bonus: number, item: object|null}>}
+ */
+export function getActorToolEntries(
+  actor,
+  configTools = globalThis.CONFIG?.DND5E?.tools,
+  weaponIds = globalThis.CONFIG?.DND5E?.weaponIds
+) {
+  const sysTools = actor?.system?.tools || {};
+  const pb = getToolNumericValue(actor?.system?.attributes?.prof, 2);
+  const toolItems = Array.from(actor?.items || []).filter((i) => i?.type === "tool");
+
+  const canonicalizeKey = (k) => TOOL_KEY_ALIASES[k] || k;
+
+  const isExcludedWeaponKey = (k, label = "") => {
+    const normK = normalizeToolText(k);
+    const normLabel = normalizeToolText(label);
+    if (normK === "dart" || normK === "darts" || normLabel === "dart" || normLabel === "darts") return true;
+    if (STANDARD_TOOLS[k] || EXTRA_TOOL_METADATA[k]) return false;
+    return Boolean(weaponIds && typeof weaponIds === "object" && Object.prototype.hasOwnProperty.call(weaponIds, k));
+  };
+
+  // Group actor.system.tools entries by canonical key (merging legacy aliases like disg -> disguise, thief -> thieves)
+  const sysToolsByCanonical = new Map();
+  for (const [rawKey, val] of Object.entries(sysTools)) {
+    const canon = canonicalizeKey(rawKey);
+    const existing = sysToolsByCanonical.get(canon);
+    if (!existing || readToolProficiency(val) > readToolProficiency(existing.val)) {
+      sysToolsByCanonical.set(canon, { rawKey, val });
+    }
+  }
+
+  // Default dropdown includes only standard 5e tools + standard Vehicles/Instruments/Gaming Sets.
+  // Extra keys from actor.system.tools are included only when the actor is proficient in them.
+  const allKeys = new Set([
+    ...Object.keys(STANDARD_TOOLS),
+    ...Object.keys(EXTRA_TOOL_METADATA)
+  ]);
+  for (const [canon, { val }] of sysToolsByCanonical.entries()) {
+    if (!allKeys.has(canon) && readToolProficiency(val) > 0) {
+      allKeys.add(canon);
+    }
+  }
+
+  const matchedItemIds = new Set();
+  const entries = [];
+
+  for (const key of allKeys) {
+    const sysEntry = sysToolsByCanonical.get(key);
+    const sysTool = sysEntry?.val;
+    const rawKey = sysEntry?.rawKey || key;
+    const cfgMeta = resolveConfigToolMeta(configTools?.[key] || configTools?.[rawKey]);
+    const baseMeta = STANDARD_TOOLS[key] || EXTRA_TOOL_METADATA[key] || null;
+    const name = String(sysTool?.label || baseMeta?.name || cfgMeta.name || formatToolKeyLabel(key)).trim();
+    if (isExcludedWeaponKey(key, name)) continue;
+    const normName = normalizeToolText(name);
+    const normKey = normalizeToolText(key);
+
+    const toolItem = toolItems.find((item) => {
+      const baseItem = canonicalizeKey(normalizeToolText(item.system?.type?.baseItem));
+      if (baseItem && baseItem === normKey) return true;
+      const itemNorm = normalizeToolText(item.name);
+      if (!itemNorm) return false;
+      if (itemNorm === normName || itemNorm === normKey) return true;
+      return Boolean(normName && (itemNorm.includes(normName) || normName.includes(itemNorm)));
+    }) || null;
+
+    if (toolItem?.id) matchedItemIds.add(toolItem.id);
+
+    const ability = unwrapToolAbility(
+      sysTool?.ability ?? toolItem?.system?.ability ?? cfgMeta.ability ?? baseMeta?.ability,
+      "int"
+    );
+    const profLevel = Math.max(readToolProficiency(sysTool), readToolProficiency(toolItem?.system));
+    const abilMod = getToolNumericValue(actor?.system?.abilities?.[ability]?.mod, 0);
+    const profBonus = profLevel > 0 ? Math.floor(pb * profLevel) : 0;
+    const bonus = (typeof sysTool?.total === "number" && Number.isFinite(sysTool.total))
+      ? sysTool.total
+      : (abilMod + profBonus);
+
+    entries.push({
+      key,
+      name,
+      ability,
+      desc: baseMeta?.desc || "",
+      profLevel,
+      isProficient: profLevel > 0,
+      bonus,
+      item: toolItem
+    });
+  }
+
+  for (const item of toolItems) {
+    if (item?.id && matchedItemIds.has(item.id)) continue;
+    const ability = unwrapToolAbility(item.system?.ability, "int");
+    const profLevel = readToolProficiency(item.system);
+    const abilMod = getToolNumericValue(actor?.system?.abilities?.[ability]?.mod, 0);
+    const profBonus = profLevel > 0 ? Math.floor(pb * profLevel) : 0;
+    entries.push({
+      key: `item_${item.id || normalizeToolText(item.name).replace(/\s+/g, "_")}`,
+      name: String(item.name || "Tool").trim(),
+      ability,
+      desc: "",
+      profLevel,
+      isProficient: profLevel > 0,
+      bonus: abilMod + profBonus,
+      item
+    });
+  }
+
+  return entries.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Resolves a tool check's display name, governing ability, proficiency, and bonus for rolling.
+ * @param {object} actor
+ * @param {string} key
+ * @param {object} [configTools]
+ * @returns {{key: string, name: string, ability: string, desc: string, profLevel: number, isProficient: boolean, bonus: number, sublabel: string}}
+ */
+export function resolveToolCheckData(actor, key, configTools = globalThis.CONFIG?.DND5E?.tools) {
+  const entries = getActorToolEntries(actor, configTools);
+  const found = entries.find((e) => e.key === key);
+  if (found) {
+    const pb = getToolNumericValue(actor?.system?.attributes?.prof, 2);
+    const profBonus = found.profLevel > 0 ? Math.floor(pb * found.profLevel) : 0;
+    return {
+      ...found,
+      sublabel: `${found.ability.toUpperCase()} Base${profBonus ? ` + PB (+${profBonus})` : ""}`
+    };
+  }
+  const abil = "dex";
+  const bonus = getToolNumericValue(actor?.system?.abilities?.[abil]?.mod, 0);
+  return {
+    key,
+    name: formatToolKeyLabel(key || "Tool"),
+    ability: abil,
+    desc: "",
+    profLevel: 0,
+    isProficient: false,
+    bonus,
+    sublabel: `${abil.toUpperCase()} Base`
+  };
+}
+
 /**
  * Injects an exact d20 face value into an evaluated Foundry Roll without mutating frozen result entries.
  * @param {object} roll
@@ -2275,34 +2544,6 @@ function registerSocketHandlers() {
       cha: "Charisma"
     };
 
-    const TOOLS = {
-      alchemist: { name: "Alchemist Supplies", ability: "int" },
-      brewer: { name: "Brewer's Supplies", ability: "int" },
-      calligrapher: { name: "Calligrapher's Supplies", ability: "dex" },
-      carpenter: { name: "Carpenter's Tools", ability: "str" },
-      cartographer: { name: "Cartographer's Tools", ability: "wis" },
-      cobbler: { name: "Cobbler's Tools", ability: "dex" },
-      cook: { name: "Cook's Utensils", ability: "wis" },
-      disguise: { name: "Disguise Kit", ability: "cha" },
-      forgery: { name: "Forgery Kit", ability: "dex" },
-      gaming: { name: "Gaming Set", ability: "wis" },
-      glassblower: { name: "Glassblower's Tools", ability: "int" },
-      herbalism: { name: "Herbalism Kit", ability: "int" },
-      jeweler: { name: "Jeweler's Tools", ability: "int" },
-      leatherworker: { name: "Leatherworker's Tools", ability: "dex" },
-      mason: { name: "Mason's Tools", ability: "str" },
-      musical: { name: "Musical Instrument", ability: "cha" },
-      navigator: { name: "Navigator's Tools", ability: "wis" },
-      painter: { name: "Painter's Supplies", ability: "wis" },
-      poisoner: { name: "Poisoner's Kit", ability: "int" },
-      potter: { name: "Potter's Tools", ability: "int" },
-      smith: { name: "Smith's Tools", ability: "str" },
-      thieves: { name: "Thieves' Tools", ability: "dex" },
-      tinker: { name: "Tinker's Tools", ability: "dex" },
-      weaver: { name: "Weaver's Tools", ability: "dex" },
-      woodcarver: { name: "Woodcarver's Tools", ability: "dex" }
-    };
-
     let isProficient = false;
 
     if (rollType === "init") {
@@ -2380,17 +2621,12 @@ function registerSocketHandlers() {
         label = `${customObj?.name || "Custom"} Tool Check`;
         sublabel = `${abil.toUpperCase()} Base${profBonus ? ` + PB (+${profBonus})` : ""}`;
       } else {
-        const tool = TOOLS[key];
-        const abil = tool?.ability || "dex";
-        const abilMod = getNumericValue(actor.system.abilities?.[abil]?.mod, 0);
-        const toolItem = actor.items.find(i => i.type === "tool" && i.name.toLowerCase().includes((tool?.name || "").toLowerCase().split("'")[0]));
-        const isProf = actor.system.tools?.[key]?.proficient || toolItem?.system?.proficient || 0;
-        const profBonus = isProf ? pb * (isProf === 2 ? 2 : 1) : 0;
-        if (Number(isProf) > 0) isProficient = true;
+        const toolData = resolveToolCheckData(actor, key);
+        if (toolData.isProficient) isProficient = true;
 
-        baseMod = abilMod + profBonus;
-        label = `${tool?.name || "Tool"} Check`;
-        sublabel = `${abil.toUpperCase()} Base${profBonus ? ` + PB (+${profBonus})` : ""}`;
+        baseMod = toolData.bonus;
+        label = `${toolData.name} Check`;
+        sublabel = toolData.sublabel;
       }
     } else if (rollType === "save") {
       const abilKey = key.replace("save_", "");
