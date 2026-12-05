@@ -22,6 +22,65 @@ function getPlayerOwner(actor) {
   )) || null;
 }
 
+/**
+ * Returns true when a HUD spell config originates from an item or non-slot source
+ * rather than a standard spellbook/slot-casting source.
+ * @param {object} rollConfig
+ * @param {object|null} [actor]
+ * @returns {boolean}
+ */
+export function isHudSpellFromItem(rollConfig, actor = null) {
+  if (!rollConfig || typeof rollConfig !== "object") return false;
+  if (rollConfig.hasSpellbookSource === false) return true;
+  const tags = Array.isArray(rollConfig.sourceTags) ? rollConfig.sourceTags : [];
+  if (tags.includes("Item") && rollConfig.hasSpellbookSource !== true) return true;
+  const hasChargeId = Boolean(rollConfig.chargeSourceItemId)
+    || (Array.isArray(rollConfig.chargeSourceItemIds) && rollConfig.chargeSourceItemIds.length > 0);
+  if (hasChargeId && rollConfig.hasSpellbookSource !== true) return true;
+  const item = rollConfig.itemId ? actor?.items?.get?.(rollConfig.itemId) : null;
+  if (item && item.type !== "spell") return true;
+  return false;
+}
+
+/**
+ * Prepares spell slot deduction fields on a Token HUD spell rollConfig.
+ * Leaves item-sourced spells untouched (neither charge nor slot deducted).
+ * @param {object} rollConfig
+ * @param {object} actor
+ * @param {{ confirmNoSlots?: (actor: object, castLvl: number) => Promise<boolean> }} [options]
+ * @returns {Promise<boolean>} true to proceed with cast, false if user cancelled
+ */
+export async function prepareHudSpellSlotConfig(rollConfig, actor, options = {}) {
+  if (!rollConfig || !actor) return true;
+  if (isHudSpellFromItem(rollConfig, actor)) return true;
+
+  const castLvl = Number(rollConfig.castLevel ?? rollConfig.baseLevel) || 0;
+  rollConfig.castLevel = castLvl;
+
+  const isDdbSlotLinked = Boolean(actor?.getFlag?.(MODULE_ID, FLAGS.DDB_SPELL_SLOTS_ENABLED));
+  if (isDdbSlotLinked || castLvl === 0) {
+    rollConfig.skipSlotDeduction = true;
+    return true;
+  }
+
+  const slotKey = `spell${castLvl}`;
+  const currentSlotVal = Number(actor.system?.spells?.[slotKey]?.value) || 0;
+  if (currentSlotVal <= 0) {
+    const confirmFn = options.confirmNoSlots || (async (a, lvl) => {
+      if (typeof Dialog?.confirm !== "function") return true;
+      return await Dialog.confirm({
+        title: "No Spell Slots Remaining",
+        content: `<p><strong>${a.name}</strong> has <strong>0</strong> Level ${lvl} spell slots remaining. Cast anyway?</p>`
+      });
+    });
+    const proceed = await confirmFn(actor, castLvl);
+    if (!proceed) return false;
+    rollConfig.skipSlotDeduction = true;
+  }
+
+  return true;
+}
+
 export function getButtonInfo(actor, btnNum, slotIdx, { previewAsPlayer = false } = {}) {
   // If DM is previewing Player View, check the token owner's hotbar slot
   if (previewAsPlayer) {
@@ -306,7 +365,10 @@ export async function runHudButtonSlot(actor, buttonNumber, slotIndex, token = n
                 });
               }
 
-              if (assignment.category === "spells" && !(await promptSpellDamageTypeChoice(rollConfig))) return;
+              if (assignment.category === "spells") {
+                if (!(await promptSpellDamageTypeChoice(rollConfig))) return;
+                if (!(await prepareHudSpellSlotConfig(rollConfig, actor))) return;
+              }
 
               rollConfig.targetIds = Array.from(game.user.targets).map(t => t.id);
               return await globalThis.attackSocket.executeAsGM(handler, rollConfig, actor.id, game.user.id);
@@ -318,7 +380,10 @@ export async function runHudButtonSlot(actor, buttonNumber, slotIndex, token = n
       }, { width: 310, height: "auto" }).render(true);
     }
 
-    if (assignment.category === "spells" && !(await promptSpellDamageTypeChoice(rollConfig))) return;
+    if (assignment.category === "spells") {
+      if (!(await promptSpellDamageTypeChoice(rollConfig))) return;
+      if (!(await prepareHudSpellSlotConfig(rollConfig, actor))) return;
+    }
 
     // Capture caller's selected target IDs so GM receives them reliably
     rollConfig.targetIds = Array.from(game.user.targets).map(t => t.id);
