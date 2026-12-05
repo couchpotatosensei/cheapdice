@@ -1,5 +1,5 @@
 import { MODULE_ID, SETTINGS, FLAGS } from "../src/constants.js";
-import { getButtonInfo, runHudButtonSlot } from "./token-hud.js";
+import { getButtonInfo, runHudButtonSlot, sendHudSummaryWhisper } from "./token-hud.js";
 import { getActorSpellBonuses, getActorToolEntries, resolveToolCheckData } from "./socket-handlers.js";
 import { normalizeSpell, getSpellQuirk, loadSpellQuirks } from "./spell-adapter.js";
 
@@ -125,6 +125,65 @@ export function applySpellInspectorDraft(container, draft) {
   }
 }
 
+export const DEFAULT_SPELL_DAMAGE_TYPE_CHOICES = [
+  "acid", "cold", "fire", "force", "lightning",
+  "necrotic", "poison", "psychic", "radiant", "thunder"
+];
+
+export function resolveSpellDamageTypeChoices(config) {
+  if (!config || ["heal", "temp_hp", "max_hp"].includes(config.resolutionMethod)) return [];
+  const wantsChoice = config.damageMode === "choice" || (Boolean(config.hasDamageTypeChoice) && Array.isArray(config.damageTypes) && config.damageTypes.length > 0);
+  if (!wantsChoice) return [];
+  const rawList = Array.isArray(config.damageTypeChoices) && config.damageTypeChoices.length > 0
+    ? config.damageTypeChoices
+    : (Array.isArray(config.damageTypes) && config.damageTypes.length > 0 ? config.damageTypes : DEFAULT_SPELL_DAMAGE_TYPE_CHOICES);
+  const cleaned = rawList.map(t => String(t || "").trim().toLowerCase()).filter(Boolean);
+  return cleaned.length > 0 ? cleaned : [...DEFAULT_SPELL_DAMAGE_TYPE_CHOICES];
+}
+
+export async function promptSpellDamageTypeChoice(config) {
+  const choices = resolveSpellDamageTypeChoices(config);
+  if (choices.length === 0) return true;
+
+  const currentType = String(config.damageType || "").trim().toLowerCase();
+  const choiceOptions = choices.map((t) => {
+    const label = t.charAt(0).toUpperCase() + t.slice(1);
+    const sel = t === currentType ? "selected" : "";
+    return `<option value="${t}" ${sel}>${label}</option>`;
+  }).join("");
+
+  const promptContent = `
+    <div style="padding: 6px 4px;">
+      <label style="font-weight: 600; font-size: 0.9em; display: block; margin-bottom: 5px;">Choose Damage Type:</label>
+      <select id="chosenType" style="width: 100%; height: 30px; font-size: 0.9em; border-radius: 4px; border: 1px solid #7289da;">
+        ${choiceOptions}
+      </select>
+    </div>
+  `;
+
+  let choiceConfirmed = false;
+  await new Promise((resolve) => {
+    new Dialog({
+      title: `${config.spellName || "Spell"}: Damage Type`,
+      content: promptContent,
+      buttons: {
+        ok: {
+          label: "Confirm",
+          callback: (choiceHtml) => {
+            choiceConfirmed = true;
+            config.damageType = choiceHtml.find("#chosenType").val();
+          }
+        },
+        cancel: { label: "Cancel" }
+      },
+      default: "ok",
+      close: () => resolve()
+    }, { width: 280 }).render(true);
+  });
+
+  return choiceConfirmed;
+}
+
 // --- Persistent Profile Storage Helpers ---
 export function getProfileData(actor, category) {
   if (!actor) return null;
@@ -137,12 +196,16 @@ export function getProfileData(actor, category) {
 
 export async function setProfileData(actor, category, data) {
   if (!actor) return;
+  let result;
   if (!game.user.isGM) {
     const ALLOWED_CATEGORIES = new Set(["hudAssignedSlots", "attackConfigs", "spellConfigs"]);
     if (ALLOWED_CATEGORIES.has(category) && globalThis.attackSocket?.executeAsGM) {
-      return await globalThis.attackSocket.executeAsGM("saveProfileDataAsGM", actor.id, category, data, game.user.id);
+      result = await globalThis.attackSocket.executeAsGM("saveProfileDataAsGM", actor.id, category, data, game.user.id);
+    } else {
+      result = await actor.setFlag?.("world", category, data, { recursive: false });
     }
-    return await actor.setFlag?.("world", category, data, { recursive: false });
+    globalThis.Hooks?.callAll?.("cheapdice.customRollsUpdated", { actorId: actor.id, category });
+    return result;
   }
   const isWorldSetting = game.settings.settings.has("world.customRollProfiles");
   const scope = isWorldSetting ? "world" : MODULE_ID;
@@ -151,7 +214,9 @@ export async function setProfileData(actor, category, data) {
   if (!store[actor.id]) store[actor.id] = {};
   store[actor.id][category] = data;
   store[actor.id]._actorName = actor.name;
-  return await game.settings.set(scope, key, store);
+  result = await game.settings.set(scope, key, store);
+  globalThis.Hooks?.callAll?.("cheapdice.customRollsUpdated", { actorId: actor.id, category });
+  return result;
 }
 
 export async function ensureStandardAttacks(actor, attacks = null) {
@@ -441,7 +506,16 @@ export function buildSpellConfigFromItem(item, actor) {
     resolutionMethod = "attack";
   }
 
-  const primaryDmgAct = damageAct || saveAct || attackAct || healAct;
+  let primaryDmgAct = null;
+  if (resolutionMethod === "save") {
+    primaryDmgAct = saveAct;
+  } else if (resolutionMethod === "heal" || resolutionMethod === "temp_hp") {
+    primaryDmgAct = healAct;
+  } else if (resolutionMethod === "attack") {
+    primaryDmgAct = (attackAct?.parts?.length ? attackAct : damageAct) || attackAct;
+  } else {
+    primaryDmgAct = damageAct || saveAct || attackAct || healAct;
+  }
   const firstPart = primaryDmgAct?.parts?.[0] || null;
 
   const damageDiceCount = firstPart?.count || 0;
@@ -728,6 +802,7 @@ export async function syncSpellsWithSheet(actor, { promptUser = true } = {}) {
     // Refresh definitions for all existing sheet spells without altering custom favorites/HUD slots
     let updatedAny = false;
     for (const { key, itemsGroup } of toUpdate) {
+      if (currentSpells[key]?.isCustomEdited) continue;
       const freshCfg = buildMergedConfigForGroup(itemsGroup);
       if (freshCfg) {
         // Preserve user state (favorites, custom assignments)
@@ -819,6 +894,7 @@ export async function syncSpellsWithSheet(actor, { promptUser = true } = {}) {
 
   // Also refresh definitions for existing spells while preserving favorite status
   for (const { key, itemsGroup } of toUpdate) {
+    if (currentSpells[key]?.isCustomEdited) continue;
     const freshCfg = buildMergedConfigForGroup(itemsGroup);
     if (freshCfg) {
       freshCfg.isFavorite = currentSpells[key]?.isFavorite ?? false;
@@ -2592,43 +2668,7 @@ Click a numbered modifier badge to execute a roll.</div>
           }
         }
 
-        if (config.damageMode === "choice" && !["heal", "temp_hp", "max_hp"].includes(config.resolutionMethod)) {
-          const choiceOptions = [
-            "acid", "cold", "fire", "force", "lightning",
-            "necrotic", "poison", "psychic", "radiant", "thunder"
-          ].map(t => `<option value="${t}">${t.charAt(0).toUpperCase() + t.slice(1)}</option>`).join('');
-
-          const promptContent = `
-          <div style="padding: 6px 4px;">
-            <label style="font-weight: 600; font-size: 0.9em; display: block; margin-bottom: 5px;">Choose Damage Type:</label>
-            <select id="chosenType" style="width: 100%; height: 30px; font-size: 0.9em; border-radius: 4px; border: 1px solid #7289da;">
-              ${choiceOptions}
-            </select>
-          </div>
-        `;
-
-          let choiceConfirmed = false;
-          await new Promise((resolve) => {
-            new Dialog({
-              title: `${config.spellName}: Damage Type`,
-              content: promptContent,
-              buttons: {
-                ok: {
-                  label: "Confirm",
-                  callback: (choiceHtml) => {
-                    choiceConfirmed = true;
-                    config.damageType = choiceHtml.find("#chosenType").val();
-                  }
-                },
-                cancel: { label: "Cancel" }
-              },
-              default: "ok",
-              close: () => resolve()
-            }, { width: 280 }).render(true);
-          });
-
-          if (!choiceConfirmed) return;
-        }
+        if (!(await promptSpellDamageTypeChoice(config))) return;
 
         config.targetIds = Array.from(game.user.targets).map(t => t.id);
         await globalThis.attackSocket.executeAsGM("runSpellAttackRoll", config, actor.id, game.user.id);
@@ -5029,6 +5069,7 @@ Click a numbered modifier badge to execute a roll.</div>
 
     let liveActorHookId = null;
     let liveItemHookId = null;
+    let customRollsHookId = null;
 
     const dlg = new Dialog({
       title: "Dice Stuff",
@@ -5042,6 +5083,10 @@ Click a numbered modifier badge to execute a roll.</div>
         if (liveItemHookId !== null) {
           Hooks.off("updateItem", liveItemHookId);
           liveItemHookId = null;
+        }
+        if (customRollsHookId !== null) {
+          Hooks.off("cheapdice.customRollsUpdated", customRollsHookId);
+          customRollsHookId = null;
         }
       },
       render: (html) => {
@@ -7397,6 +7442,40 @@ Click a numbered modifier badge to execute a roll.</div>
           html.find("#dice-stuff-hd-label").html(`${liveHdCur}/${liveHdMax}${liveHdDenom ? ` <small style="color: #666; font-size: 0.85em;">(${liveHdDenom})</small>` : ''}`);
         };
 
+        if (customRollsHookId === null) {
+          customRollsHookId = Hooks.on("cheapdice.customRollsUpdated", async (payload = {}) => {
+            if (payload.actorId !== actor.id) return;
+            if (!payload.category || payload.category === "attackConfigs") {
+              const latestAttacks = window.CustomRolls.getProfileData(actor, "attackConfigs") || actor.getFlag("world", "attackConfigs") || {};
+              attacks = await ensureStandardAttacks(actor, latestAttacks);
+              attackNames = Object.keys(attacks);
+              if (selectedWeaponKey && !attacks[selectedWeaponKey]) {
+                selectedWeaponKey = attackNames[0] || null;
+              }
+              html.find("#section-weapon").html(renderWeaponCards());
+              renderWeaponInspector();
+            }
+            if (!payload.category || payload.category === "spellConfigs") {
+              spellConfigs = window.CustomRolls.getProfileData(actor, "spellConfigs") || actor.getFlag("world", "spellConfigs") || {};
+              spellKeys = Object.keys(spellConfigs);
+              if (selectedSpellKey && !spellConfigs[selectedSpellKey]) {
+                selectedSpellKey = spellKeys[0] || null;
+                window.CustomRolls._selectedSpellKey = selectedSpellKey;
+              }
+              html.find("#section-spell").html(renderSpellCards());
+              renderSpellInspector();
+              dlg._gpUpdateMinSpells?.();
+            }
+            if (!payload.category || payload.category === "hudAssignedSlots") {
+              html.find("#section-weapon").html(renderWeaponCards());
+              html.find("#section-spell").html(renderSpellCards());
+              renderWeaponInspector();
+              renderSpellInspector();
+            }
+            updateCardStyles();
+          });
+        }
+
         // Live Actor Updates Hook (HP, Max HP, Temp HP, Hit Dice)
         if (liveActorHookId === null) {
           liveActorHookId = Hooks.on("updateActor", (updatedActor, changes) => {
@@ -7725,27 +7804,7 @@ Click a numbered modifier badge to execute a roll.</div>
             }
           }
 
-          if (config.damageMode === "choice" && !["heal", "temp_hp", "max_hp"].includes(config.resolutionMethod)) {
-            const choiceOptions = [
-              "acid", "cold", "fire", "force", "lightning",
-              "necrotic", "poison", "psychic", "radiant", "thunder"
-            ].map(t => `<option value="${t}">${t.charAt(0).toUpperCase() + t.slice(1)}</option>`).join('');
-
-            let choiceConfirmed = false;
-            await new Promise((resolve) => {
-              new Dialog({
-                title: `${config.spellName}: Damage Type`,
-                content: `<div style="padding: 6px;"><select id="chosenType" style="width:100%; height:30px;">${choiceOptions}</select></div>`,
-                buttons: {
-                  ok: { label: "Confirm", callback: (chHtml) => { choiceConfirmed = true; config.damageType = chHtml.find("#chosenType").val(); } },
-                  cancel: { label: "Cancel" }
-                },
-                default: "ok",
-                close: () => resolve()
-              }, { width: 260 }).render(true);
-            });
-            if (!choiceConfirmed) return;
-          }
+          if (!(await promptSpellDamageTypeChoice(config))) return;
 
           if (!globalThis.attackSocket) {
             return ui.notifications.error("SocketLib attack handler is not initialized. Please refresh the page.");
@@ -8378,23 +8437,7 @@ Click a numbered modifier badge to execute a roll.</div>
           if (e.shiftKey) config.rollMode = "advantage";
           else if (e.altKey || e.ctrlKey || e.metaKey) config.rollMode = "disadvantage";
 
-          if (config.hasDamageTypeChoice && config.damageTypes?.length > 0) {
-            let choiceConfirmed = false;
-            const choiceOptions = config.damageTypes.map(t => `<option value="${t}">${t.toUpperCase()}</option>`).join("");
-            await new Promise(resolve => {
-              new Dialog({
-                title: `${config.spellName}: Damage Type`,
-                content: `<div style="padding: 6px;"><select id="chosenType" style="width:100%; height:30px;">${choiceOptions}</select></div>`,
-                buttons: {
-                  ok: { label: "Confirm", callback: (chHtml) => { choiceConfirmed = true; config.damageType = chHtml.find("#chosenType").val(); } },
-                  cancel: { label: "Cancel" }
-                },
-                default: "ok",
-                close: () => resolve()
-              }, { width: 260 }).render(true);
-            });
-            if (!choiceConfirmed) return;
-          }
+          if (!(await promptSpellDamageTypeChoice(config))) return;
 
           config.targetIds = Array.from(game.user.targets).map(t => t.id);
           await globalThis.attackSocket.executeAsGM("runSpellAttackRoll", config, actor.id, game.user.id);
@@ -9053,6 +9096,20 @@ Click a numbered modifier badge to execute a roll.</div>
           { num: 4, hotbar: 50 }
         ];
 
+        function createHudSummaryButton(extraStyle = "") {
+          const btn = $(`
+            <button type="button" class="dice-stuff-side-tab-btn" title="Whisper HUD Action List (/hud)" style="${extraStyle}">
+              <i class="fas fa-list-ol"></i>
+            </button>
+          `);
+          btn.on("click", async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            await sendHudSummaryWhisper({ actor });
+          });
+          return btn;
+        }
+
         function populateActionButtons(container, isMinimizedLayout) {
           const diceTabBtn = $(`
             <button type="button" class="dice-stuff-side-tab-btn ${isDiceFlyoutOpen ? 'tab-assigned' : ''}" ${isMinimizedLayout ? '' : 'id="dice-stuff-flyout-trigger"'} title="Quick Dice Tray" style="${isMinimizedLayout ? '' : 'margin-bottom: 2px;'} ${isDiceFlyoutOpen ? 'border-color: #2563eb; color: #2563eb;' : ''}">
@@ -9085,6 +9142,8 @@ Click a numbered modifier badge to execute a roll.</div>
 
             container.append(tabBtn);
           }
+
+          container.append(createHudSummaryButton(isMinimizedLayout ? "" : "margin-top: 2px;"));
 
           let flyoutTray = container.find(".dice-stuff-flyout-tray");
           if (!isDiceFlyoutOpen) {
@@ -9519,6 +9578,8 @@ Click a numbered modifier badge to execute a roll.</div>
               }
             }
 
+            if (!(await promptSpellDamageTypeChoice(config))) return;
+
             config.targetIds = Array.from(game.user.targets).map((t) => t.id);
             await globalThis.attackSocket.executeAsGM("runSpellAttackRoll", config, actor.id, game.user.id);
             renderSpellSlotPips();
@@ -9547,6 +9608,7 @@ Click a numbered modifier badge to execute a roll.</div>
             });
             hudRow.append(slotBtn);
           }
+          hudRow.append(createHudSummaryButton());
           container.empty().append(hudRow);
         }
 

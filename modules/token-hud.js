@@ -1,5 +1,6 @@
 import { renderTokenAcBadge } from "./token-ac.js";
 import { postStatCard } from "./stat-card.js";
+import { promptSpellDamageTypeChoice } from "./custom-rolls.js";
 import { MODULE_ID, SETTINGS, FLAGS } from "../src/constants.js";
 
 function getSetting(key, fallback = true) {
@@ -19,6 +20,65 @@ function getPlayerOwner(actor) {
     actor.testUserPermission?.(u, "OWNER") ||
     actor.ownership?.[u.id] === ownerLevel
   )) || null;
+}
+
+/**
+ * Returns true when a HUD spell config originates from an item or non-slot source
+ * rather than a standard spellbook/slot-casting source.
+ * @param {object} rollConfig
+ * @param {object|null} [actor]
+ * @returns {boolean}
+ */
+export function isHudSpellFromItem(rollConfig, actor = null) {
+  if (!rollConfig || typeof rollConfig !== "object") return false;
+  if (rollConfig.hasSpellbookSource === false) return true;
+  const tags = Array.isArray(rollConfig.sourceTags) ? rollConfig.sourceTags : [];
+  if (tags.includes("Item") && rollConfig.hasSpellbookSource !== true) return true;
+  const hasChargeId = Boolean(rollConfig.chargeSourceItemId)
+    || (Array.isArray(rollConfig.chargeSourceItemIds) && rollConfig.chargeSourceItemIds.length > 0);
+  if (hasChargeId && rollConfig.hasSpellbookSource !== true) return true;
+  const item = rollConfig.itemId ? actor?.items?.get?.(rollConfig.itemId) : null;
+  if (item && item.type !== "spell") return true;
+  return false;
+}
+
+/**
+ * Prepares spell slot deduction fields on a Token HUD spell rollConfig.
+ * Leaves item-sourced spells untouched (neither charge nor slot deducted).
+ * @param {object} rollConfig
+ * @param {object} actor
+ * @param {{ confirmNoSlots?: (actor: object, castLvl: number) => Promise<boolean> }} [options]
+ * @returns {Promise<boolean>} true to proceed with cast, false if user cancelled
+ */
+export async function prepareHudSpellSlotConfig(rollConfig, actor, options = {}) {
+  if (!rollConfig || !actor) return true;
+  if (isHudSpellFromItem(rollConfig, actor)) return true;
+
+  const castLvl = Number(rollConfig.castLevel ?? rollConfig.baseLevel) || 0;
+  rollConfig.castLevel = castLvl;
+
+  const isDdbSlotLinked = Boolean(actor?.getFlag?.(MODULE_ID, FLAGS.DDB_SPELL_SLOTS_ENABLED));
+  if (isDdbSlotLinked || castLvl === 0) {
+    rollConfig.skipSlotDeduction = true;
+    return true;
+  }
+
+  const slotKey = `spell${castLvl}`;
+  const currentSlotVal = Number(actor.system?.spells?.[slotKey]?.value) || 0;
+  if (currentSlotVal <= 0) {
+    const confirmFn = options.confirmNoSlots || (async (a, lvl) => {
+      if (typeof Dialog?.confirm !== "function") return true;
+      return await Dialog.confirm({
+        title: "No Spell Slots Remaining",
+        content: `<p><strong>${a.name}</strong> has <strong>0</strong> Level ${lvl} spell slots remaining. Cast anyway?</p>`
+      });
+    });
+    const proceed = await confirmFn(actor, castLvl);
+    if (!proceed) return false;
+    rollConfig.skipSlotDeduction = true;
+  }
+
+  return true;
 }
 
 export function getButtonInfo(actor, btnNum, slotIdx, { previewAsPlayer = false } = {}) {
@@ -305,6 +365,11 @@ export async function runHudButtonSlot(actor, buttonNumber, slotIndex, token = n
                 });
               }
 
+              if (assignment.category === "spells") {
+                if (!(await promptSpellDamageTypeChoice(rollConfig))) return;
+                if (!(await prepareHudSpellSlotConfig(rollConfig, actor))) return;
+              }
+
               rollConfig.targetIds = Array.from(game.user.targets).map(t => t.id);
               return await globalThis.attackSocket.executeAsGM(handler, rollConfig, actor.id, game.user.id);
             }
@@ -313,6 +378,11 @@ export async function runHudButtonSlot(actor, buttonNumber, slotIndex, token = n
         },
         default: "roll"
       }, { width: 310, height: "auto" }).render(true);
+    }
+
+    if (assignment.category === "spells") {
+      if (!(await promptSpellDamageTypeChoice(rollConfig))) return;
+      if (!(await prepareHudSpellSlotConfig(rollConfig, actor))) return;
     }
 
     // Capture caller's selected target IDs so GM receives them reliably
@@ -326,7 +396,129 @@ export async function runHudButtonSlot(actor, buttonNumber, slotIndex, token = n
   ui.notifications.info(`Button ${buttonNumber}: No action is assigned.`);
 }
 
+export const HUD_ACTION_SLOTS = [
+  { num: 1, hotbar: 47 },
+  { num: 2, hotbar: 48 },
+  { num: 3, hotbar: 49 },
+  { num: 4, hotbar: 50 }
+];
+
+function escapeHudHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Resolves the target actor for `/hud` summary whispers.
+ * Prefers the currently controlled token's actor, falling back to the user's assigned character.
+ * @param {{ controlledTokens?: Array<object>, userCharacter?: object|null }} [options]
+ * @returns {object|null}
+ */
+export function resolveHudSummaryActor(options = {}) {
+  const controlled = options.controlledTokens ?? globalThis.canvas?.tokens?.controlled ?? [];
+  const tokenActor = controlled.find((t) => t?.actor)?.actor || null;
+  if (tokenActor) return tokenActor;
+  return options.userCharacter ?? globalThis.game?.user?.character ?? null;
+}
+
+/**
+ * Builds an HTML summary card listing the actor's assigned HUD action slots (1-4).
+ * @param {object} actor
+ * @param {{ previewAsPlayer?: boolean }} [options]
+ * @returns {string}
+ */
+export function buildHudSummaryHtml(actor, options = {}) {
+  const actorName = escapeHudHtml(actor?.name || "Character");
+  const rows = HUD_ACTION_SLOTS.map(({ num, hotbar }) => {
+    const info = getButtonInfo(actor, num, hotbar, options);
+    const isEmpty = info.type === "Empty";
+    const label = isEmpty ? "Unassigned" : escapeHudHtml(info.name);
+    const typeBadge = escapeHudHtml(info.type);
+    const rowStyle = isEmpty
+      ? "display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:4px;background:rgba(0,0,0,0.04);opacity:0.65;"
+      : "display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:4px;background:rgba(37,99,235,0.08);";
+    const badgeStyle = isEmpty
+      ? "font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(0,0,0,0.08);color:#555;"
+      : "font-size:10px;padding:1px 6px;border-radius:999px;background:#2563eb;color:#fff;font-weight:600;";
+    return `
+      <div style="${rowStyle}">
+        <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+          <strong style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:#1e293b;color:#fff;font-size:11px;flex-shrink:0;">${num}</strong>
+          <span style="font-weight:${isEmpty ? "400" : "600"};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${label}</span>
+        </span>
+        <span style="${badgeStyle}">${typeBadge}</span>
+      </div>`;
+  }).join("");
+
+  return `
+    <div class="gp-hud-summary-card" style="font-size:12px;line-height:1.35;">
+      <div style="font-weight:700;margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid rgba(0,0,0,0.12);">
+        HUD Actions — ${actorName}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        ${rows}
+      </div>
+    </div>`;
+}
+
+/**
+ * Whispers a private summary of HUD action slots (1-4) to the current user.
+ * @param {object} [options]
+ * @returns {Promise<object|null>}
+ */
+export async function sendHudSummaryWhisper(options = {}) {
+  const user = options.user ?? globalThis.game?.user ?? null;
+  const chatMessageApi = options.chatMessageApi ?? globalThis.ChatMessage;
+  const uiApi = options.uiApi ?? globalThis.ui;
+  const actor = options.actor ?? resolveHudSummaryActor(options);
+
+  if (!actor) {
+    uiApi?.notifications?.warn?.("Select a token or assign a character to view /hud actions.");
+    return null;
+  }
+
+  if (!chatMessageApi?.create) return null;
+
+  const speaker = chatMessageApi.getSpeaker?.({ actor }) ?? { alias: actor.name || "HUD" };
+  return await chatMessageApi.create({
+    user: user?.id,
+    speaker,
+    content: buildHudSummaryHtml(actor, options),
+    whisper: user?.id ? [user.id] : []
+  });
+}
+
+/**
+ * Intercepts `/hud` chat messages and whispers the current HUD action assignments.
+ * Returns false when handled so Foundry does not post `/hud` to public chat.
+ * @param {object} chatLog
+ * @param {string} message
+ * @param {object} chatData
+ * @param {object} [options]
+ * @returns {boolean}
+ */
+export function handleHudChatCommand(chatLog, message, chatData, options = {}) {
+  if (typeof message !== "string") return true;
+  const stripped = message
+    .trim()
+    .replace(/^<p>\s*/i, "")
+    .replace(/\s*<\/p>$/i, "")
+    .trim();
+  if (!/^\/hud(?:\s+.*)?$/i.test(stripped)) return true;
+
+  void sendHudSummaryWhisper(options);
+  return false;
+}
+
 export function initTokenHud() {
+  if (!globalThis.__gpHudCommandRegistered && globalThis.Hooks?.on) {
+    globalThis.__gpHudCommandRegistered = true;
+    Hooks.on("chatMessage", handleHudChatCommand);
+  }
   if (!getSetting("featureTokenHud")) return;
   if (globalThis.__gpTokenHudInitialized) return;
   globalThis.__gpTokenHudInitialized = true;
