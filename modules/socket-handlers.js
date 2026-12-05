@@ -2407,64 +2407,89 @@ function registerSocketHandlers() {
       </div>
     `;
 
-    let fullDamageFormula = `${diceCount}${cleanDieSize}${explodeModifier}`;
     const cleanExtraDice = [extraDiceFormula, extraDamageModifier].filter(Boolean).map(s => String(s).trim().replace(/^\+/, "").trim()).filter(Boolean).join(" + ");
-    if (cleanExtraDice) fullDamageFormula += ` + ${cleanExtraDice}`;
-    if (Number(flatDamageBonus)) fullDamageFormula += ` + ${flatDamageBonus}`;
+    const flatDmgNum = Number(flatDamageBonus) || 0;
+    const hasSaveDamage = diceCount > 0 || Boolean(cleanExtraDice) || flatDmgNum !== 0;
 
-    const damageRoll = await new Roll(fullDamageFormula).evaluate();
-    if (Array.isArray(config.injectedDamageDice) && config.injectedDamageDice.length > 0) {
-      injectDiceIntoRoll(damageRoll, config.injectedDamageDice, config.injectedDamageTotal ?? null);
-    }
-    const normalDamageTotal = damageRoll.total;
-    const damageRollHtml = await damageRoll.render();
+    let damageRoll = null;
+    let damageSectionHtml = "";
+    let damageBreakdownLine = "";
 
-    const CHAOS_TABLE = {
-      1: "Acid", 2: "Cold", 3: "Fire", 4: "Force",
-      5: "Lightning", 6: "Poison", 7: "Psychic", 8: "Thunder"
-    };
+    if (hasSaveDamage) {
+      let fullDamageFormula = diceCount > 0 ? `${diceCount}${cleanDieSize}${explodeModifier}` : "";
+      if (cleanExtraDice) fullDamageFormula = fullDamageFormula ? `${fullDamageFormula} + ${cleanExtraDice}` : cleanExtraDice;
+      if (flatDmgNum !== 0) fullDamageFormula = fullDamageFormula ? `${fullDamageFormula} + ${flatDmgNum}` : `${flatDmgNum}`;
 
-    const { typeDisplay, chaosBannerHTML } = await resolveChaosDisplay(damageRoll);
+      damageRoll = await new Roll(fullDamageFormula).evaluate();
+      if (Array.isArray(config.injectedDamageDice) && config.injectedDamageDice.length > 0) {
+        injectDiceIntoRoll(damageRoll, config.injectedDamageDice, config.injectedDamageTotal ?? null);
+      }
+      const normalDamageTotal = damageRoll.total;
+      const damageRollHtml = await damageRoll.render();
 
-    let explodingBannerHTML = "";
-    if (explodeModifier) {
-      explodingBannerHTML = `
-        <div style="background: rgba(255, 152, 0, 0.12); border: 1px solid #ff9800; border-radius: 4px; padding: 3px 6px; margin: 4px 0; text-align: center; font-size: 0.8em; color: #b35900;">
-          <i class="fas fa-bomb"></i> <strong>Exploding Dice:</strong> Trigger [${explodeModifier}]
+      const CHAOS_TABLE = {
+        1: "Acid", 2: "Cold", 3: "Fire", 4: "Force",
+        5: "Lightning", 6: "Poison", 7: "Psychic", 8: "Thunder"
+      };
+
+      const { typeDisplay, chaosBannerHTML } = await resolveChaosDisplay(damageRoll);
+
+      let explodingBannerHTML = "";
+      if (explodeModifier) {
+        explodingBannerHTML = `
+          <div style="background: rgba(255, 152, 0, 0.12); border: 1px solid #ff9800; border-radius: 4px; padding: 3px 6px; margin: 4px 0; text-align: center; font-size: 0.8em; color: #b35900;">
+            <i class="fas fa-bomb"></i> <strong>Exploding Dice:</strong> Trigger [${explodeModifier}]
+          </div>
+        `;
+      }
+
+      const diceSummaryText = diceCount > 0
+        ? (cleanExtraDice ? `${diceCount}${cleanDieSize} + ${cleanExtraDice}` : `${diceCount}${cleanDieSize}`)
+        : (cleanExtraDice || `${flatDmgNum}`);
+
+      let damageTotalDisplay = "";
+      if (saveSuccess === "half") {
+        const halfDamage = Math.floor(normalDamageTotal / 2);
+        damageTotalDisplay = `
+          <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
+            <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.1);">
+              <div style="font-size: 0.75em; font-weight: 600; color: #a34848;">FAILED SAVE</div>
+              <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${normalDamageTotal}</div>
+            </div>
+            <div style="flex: 1;">
+              <div style="font-size: 0.75em; font-weight: 600; color: #4b5d88;">SUCCESSFUL SAVE</div>
+              <div style="font-size: 1.25em; font-weight: bold; color: #555;">${halfDamage}</div>
+            </div>
+          </div>
+        `;
+      } else {
+        damageTotalDisplay = `
+          <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
+            <div>
+              <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TOTAL</div>
+              <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${normalDamageTotal}</div>
+            </div>
+            <div style="border-left: 1px solid rgba(0,0,0,0.1); padding-left: 14px;">
+              <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TYPE</div>
+              <div style="font-size: 1.1em; font-weight: bold; color: #2b3a4a;">${typeDisplay}</div>
+            </div>
+          </div>
+        `;
+      }
+
+      damageSectionHtml = `
+        ${chaosBannerHTML}
+        ${explodingBannerHTML}
+
+        <div style="text-align: center; font-weight: 600; font-size: 0.85em; color: #4b5d88; margin: 4px 0 2px;">
+          ${typeDisplay} DAMAGE (${diceSummaryText}${explodeModifier ? ` [${explodeModifier}]` : ''})
         </div>
-      `;
-    }
+        <div style="transform: scale(0.96); margin: -2px 0;">${damageRollHtml}</div>
 
-    const diceSummaryText = cleanExtraDice ? `${diceCount}${cleanDieSize} + ${cleanExtraDice}` : `${diceCount}${cleanDieSize}`;
+        ${damageTotalDisplay}
+      `;
 
-    let damageTotalDisplay = "";
-    if (saveSuccess === "half") {
-      const halfDamage = Math.floor(normalDamageTotal / 2);
-      damageTotalDisplay = `
-        <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
-          <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.1);">
-            <div style="font-size: 0.75em; font-weight: 600; color: #a34848;">FAILED SAVE</div>
-            <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${normalDamageTotal}</div>
-          </div>
-          <div style="flex: 1;">
-            <div style="font-size: 0.75em; font-weight: 600; color: #4b5d88;">SUCCESSFUL SAVE</div>
-            <div style="font-size: 1.25em; font-weight: bold; color: #555;">${halfDamage}</div>
-          </div>
-        </div>
-      `;
-    } else {
-      damageTotalDisplay = `
-        <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
-          <div>
-            <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TOTAL</div>
-            <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${normalDamageTotal}</div>
-          </div>
-          <div style="border-left: 1px solid rgba(0,0,0,0.1); padding-left: 14px;">
-            <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TYPE</div>
-            <div style="font-size: 1.1em; font-weight: bold; color: #2b3a4a;">${typeDisplay}</div>
-          </div>
-        </div>
-      `;
+      damageBreakdownLine = `<div><strong>Damage:</strong> ${diceSummaryText} (${typeDisplay})${diceCount > 0 && flatDmgNum !== 0 ? ` + ${flatDmgNum}` : ''}${explodeModifier ? ` [${explodeModifier}]` : ''}</div>`;
     }
 
     const saveCard = `
@@ -2487,21 +2512,13 @@ function registerSocketHandlers() {
         ` : ''}
 
         ${attackHtmlBlock}
-        ${chaosBannerHTML}
-        ${explodingBannerHTML}
-
-        <div style="text-align: center; font-weight: 600; font-size: 0.85em; color: #4b5d88; margin: 4px 0 2px;">
-          ${typeDisplay} DAMAGE (${diceSummaryText}${explodeModifier ? ` [${explodeModifier}]` : ''})
-        </div>
-        <div style="transform: scale(0.96); margin: -2px 0;">${damageRollHtml}</div>
-
-        ${damageTotalDisplay}
+        ${damageSectionHtml}
 
         <details style="margin-top: 6px; padding: 2px 4px;">
           <summary style="font-weight: 600; font-size: 0.82em; color: #666; cursor: pointer;">Formula Breakdown</summary>
           <div style="padding-top: 4px; border-top: 1px solid #e0e0e0; font-size: 0.8em; color: #555; margin-top: 3px;">
             <div><strong>Spell Save DC:</strong> 8 + PB (${prof}) + ${effSpellAbil.toUpperCase()} (${abilityMod}) = DC ${spellDC}</div>
-            <div><strong>Damage:</strong> ${diceSummaryText} (${typeDisplay})${flatDamageBonus !== 0 ? ` + ${flatDamageBonus}` : ''}${explodeModifier ? ` [${explodeModifier}]` : ''}</div>
+            ${damageBreakdownLine}
           </div>
         </details>
       </div>
@@ -2511,8 +2528,7 @@ function registerSocketHandlers() {
       user: userId,
       speaker: speaker,
       content: getCardDispositionWrapper(actor, token, userId, saveCard),
-      rolls: [damageRoll],
-      sound: CONFIG.sounds.dice,
+      ...(damageRoll ? { rolls: [damageRoll], sound: CONFIG.sounds.dice } : {}),
       flags: {
         "autoanimations": {
           item: { name: spellName || config.macroName },

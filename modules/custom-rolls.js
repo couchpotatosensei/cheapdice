@@ -506,7 +506,16 @@ export function buildSpellConfigFromItem(item, actor) {
     resolutionMethod = "attack";
   }
 
-  const primaryDmgAct = damageAct || saveAct || attackAct || healAct;
+  let primaryDmgAct = null;
+  if (resolutionMethod === "save") {
+    primaryDmgAct = saveAct;
+  } else if (resolutionMethod === "heal" || resolutionMethod === "temp_hp") {
+    primaryDmgAct = healAct;
+  } else if (resolutionMethod === "attack") {
+    primaryDmgAct = (attackAct?.parts?.length ? attackAct : damageAct) || attackAct;
+  } else {
+    primaryDmgAct = damageAct || saveAct || attackAct || healAct;
+  }
   const firstPart = primaryDmgAct?.parts?.[0] || null;
 
   const damageDiceCount = firstPart?.count || 0;

@@ -2,6 +2,7 @@ import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
   syncSpellsWithSheet,
+  buildSpellConfigFromItem,
   resolveSpellDamageTypeChoices,
   DEFAULT_SPELL_DAMAGE_TYPE_CHOICES
 } from "../modules/custom-rolls.js";
@@ -158,5 +159,41 @@ describe("resolveSpellDamageTypeChoices", () => {
       }),
       ["lightning", "thunder"]
     );
+  });
+});
+
+describe("buildSpellConfigFromItem save activity damage isolation", () => {
+  it("does not attach secondary burn damage activity onto a non-damaging save spell like Web", () => {
+    const webItem = {
+      id: "sp-web",
+      name: "Web",
+      type: "spell",
+      system: {
+        level: 2,
+        school: "con",
+        properties: new Set(["vocal", "somatic", "material", "concentration"]),
+        activities: new Map([
+          ["saveAct", {
+            id: "saveAct",
+            type: "save",
+            save: { ability: new Set(["dex"]), scaling: "" },
+            damage: { parts: [] }
+          }],
+          ["burnAct", {
+            id: "burnAct",
+            type: "damage",
+            damage: {
+              parts: [{ number: 2, denomination: 4, types: new Set(["fire"]) }]
+            }
+          }]
+        ])
+      }
+    };
+
+    const cfg = buildSpellConfigFromItem(webItem, { system: { attributes: { spellcasting: "int" } } });
+    assert.equal(cfg.resolutionMethod, "save");
+    assert.equal(cfg.saveAbility, "dex");
+    assert.equal(cfg.damageDiceCount, 0);
+    assert.equal(cfg.flatDamageBonus, 0);
   });
 });
