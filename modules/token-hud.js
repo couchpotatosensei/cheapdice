@@ -1,5 +1,6 @@
 import { renderTokenAcBadge } from "./token-ac.js";
 import { postStatCard } from "./stat-card.js";
+import { promptSpellDamageTypeChoice } from "./custom-rolls.js";
 import { MODULE_ID, SETTINGS, FLAGS } from "../src/constants.js";
 
 function getSetting(key, fallback = true) {
@@ -305,6 +306,8 @@ export async function runHudButtonSlot(actor, buttonNumber, slotIndex, token = n
                 });
               }
 
+              if (assignment.category === "spells" && !(await promptSpellDamageTypeChoice(rollConfig))) return;
+
               rollConfig.targetIds = Array.from(game.user.targets).map(t => t.id);
               return await globalThis.attackSocket.executeAsGM(handler, rollConfig, actor.id, game.user.id);
             }
@@ -314,6 +317,8 @@ export async function runHudButtonSlot(actor, buttonNumber, slotIndex, token = n
         default: "roll"
       }, { width: 310, height: "auto" }).render(true);
     }
+
+    if (assignment.category === "spells" && !(await promptSpellDamageTypeChoice(rollConfig))) return;
 
     // Capture caller's selected target IDs so GM receives them reliably
     rollConfig.targetIds = Array.from(game.user.targets).map(t => t.id);

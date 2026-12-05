@@ -993,7 +993,8 @@ export function initActionEditors() {
       { label: "Psychic", value: "psychic" },
       { label: "Radiant", value: "radiant" },
       { label: "Slashing", value: "slashing" },
-      { label: "Thunder", value: "thunder" }
+      { label: "Thunder", value: "thunder" },
+      { label: "Healing", value: "healing" }
     ];
 
     function generateDamageTypeOptions(selectedValue = "slashing") {
@@ -1529,6 +1530,9 @@ export function initActionEditors() {
             <option value="int">INT</option>
             <option value="wis">WIS</option>
             <option value="cha" selected>CHA</option>
+            <option value="str">STR</option>
+            <option value="dex">DEX</option>
+            <option value="con">CON</option>
           </select>
         </div>
         <div class="form-group" style="margin: 0;">
@@ -1816,7 +1820,10 @@ export function initActionEditors() {
                 upcastAttacks: Number(getVal("upcastAttacks")) || 0,
                 cantripAttackScaling: getCheck("cantripAttackScaling"),
                 projectileCount: Number(getVal("projectileCount")) || 3,
-                upcastProjectiles: Number(getVal("upcastProjectiles")) || 1,
+                upcastProjectiles: (() => {
+                  const v = getVal("upcastProjectiles");
+                  return v === "" || v == null ? 1 : (Number.isFinite(Number(v)) ? Number(v) : 1);
+                })(),
                 addAbilityModToValue: getCheck("addAbilityModToValue"),
                 castingTime: getVal("castingTime")?.trim() || "1 Action",
                 range: getVal("range")?.trim() || "Touch",
@@ -1845,7 +1852,8 @@ export function initActionEditors() {
                   m: getCheck("comp_m"),
                   costly: getCheck("comp_costly"),
                   description: getVal("comp_desc")?.trim() || ""
-                }
+                },
+                isCustomEdited: true
               };
 
               const currentSpells = foundry.utils.deepClone(
@@ -1874,6 +1882,7 @@ export function initActionEditors() {
           const areaGroup = html.find('#areaDetailsGroup');
           const damageModeSelect = html.find('#damageModeSelect');
           const fixedGroup = html.find('#fixedDamageTypeGroup');
+          const choiceGroup = html.find('#choiceDamageTypesGroup');
           const compMCheck = html.find('#comp_m_check');
           const materialDetailsGroup = html.find('#materialDetailsGroup');
 
@@ -1903,7 +1912,9 @@ export function initActionEditors() {
           });
 
           damageModeSelect.on('change', () => {
-            fixedGroup.toggle(damageModeSelect.val() === 'static');
+            const dm = damageModeSelect.val();
+            fixedGroup.toggle(dm === 'static');
+            choiceGroup.toggle(dm === 'choice');
           });
 
           resSelect.on('change', updateLayout);
@@ -2190,7 +2201,8 @@ export function initActionEditors() {
       { label: "Psychic", value: "psychic" },
       { label: "Radiant", value: "radiant" },
       { label: "Slashing", value: "slashing" },
-      { label: "Thunder", value: "thunder" }
+      { label: "Thunder", value: "thunder" },
+      { label: "Healing", value: "healing" }
     ];
 
     function generateDamageTypeOptions(selectedValue = "slashing") {
@@ -3125,6 +3137,9 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
               <option value="int" ${curAbility === 'int' ? 'selected' : ''}>INT</option>
               <option value="wis" ${curAbility === 'wis' ? 'selected' : ''}>WIS</option>
               <option value="cha" ${curAbility === 'cha' ? 'selected' : ''}>CHA</option>
+              <option value="str" ${curAbility === 'str' ? 'selected' : ''}>STR</option>
+              <option value="dex" ${curAbility === 'dex' ? 'selected' : ''}>DEX</option>
+              <option value="con" ${curAbility === 'con' ? 'selected' : ''}>CON</option>
             </select>
           </div>
           <div class="form-group" style="margin: 0;">
@@ -3157,7 +3172,7 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
           </select>
         </div>
 
-        <div id="multiAttackOptionsGroup" style="background: rgba(114, 137, 218, 0.08); border: 1px solid rgba(114, 137, 218, 0.4); border-radius: 4px; padding: 6px 8px; margin-bottom: 8px;">
+        <div id="multiAttackOptionsGroup" style="display: ${curMethod === 'attack' ? 'block' : 'none'}; background: rgba(114, 137, 218, 0.08); border: 1px solid rgba(114, 137, 218, 0.4); border-radius: 4px; padding: 6px 8px; margin-bottom: 8px;">
           <label style="display: flex; align-items: center; justify-content: space-between;">
             <span style="font-weight: bold; font-size: 0.85em; color: #4b5d88;">Multiple Attacks / Rays?</span>
             <input type="checkbox" name="isMultiAttack" id="isMultiAttackCheck" ${s.isMultiAttack ? 'checked' : ''} style="margin: 0;" />
@@ -3327,14 +3342,19 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
           </select>
         </div>
 
+        <div id="choiceDamageTypesGroup" class="form-group" style="display: ${curDamageMode === 'choice' ? 'block' : 'none'}; margin-bottom: 8px;">
+          <label style="font-weight: bold; display: block; font-size: 0.8em;">Allowed Damage Choices (comma-separated, blank = all 10):</label>
+          <input type="text" name="damageTypeChoices" value="${escapeHTML(Array.isArray(s.damageTypeChoices) ? s.damageTypeChoices.join(', ') : '')}" placeholder="e.g. acid, cold, fire, lightning, poison, thunder" style="width: 100%; height: 26px; font-size: 0.85em;" />
+        </div>
+
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
           <div>
             <label style="font-weight: bold; display: block; font-size: 0.8em;">Extra Dice Formula:</label>
-            <input type="text" name="extraDiceFormula" value="${s.extraDiceFormula ?? ''}" placeholder="e.g. 1d4" style="width: 100%; height: 26px; font-size: 0.85em;" />
+            <input type="text" name="extraDiceFormula" value="${escapeHTML(s.extraDiceFormula ?? '')}" placeholder="e.g. 1d4" style="width: 100%; height: 26px; font-size: 0.85em;" />
           </div>
           <div>
             <label style="font-weight: bold; display: block; font-size: 0.8em;">Upcast Dice Formula:</label>
-            <input type="text" name="upcastDiceFormula" value="${s.upcastDiceFormula ?? ''}" placeholder="e.g. 1d8" style="width: 100%; height: 26px; font-size: 0.85em;" />
+            <input type="text" name="upcastDiceFormula" value="${escapeHTML(s.upcastDiceFormula ?? '')}" placeholder="e.g. 1d8" style="width: 100%; height: 26px; font-size: 0.85em;" />
           </div>
         </div>
 
@@ -3345,7 +3365,7 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
           </div>
           <div id="explodeGroup">
             <label style="font-weight: bold; display: block; font-size: 0.8em;">Explode Condition:</label>
-            <input type="text" name="explodeCondition" value="${s.explodeCondition ?? ''}" placeholder="e.g. x8" style="width: 100%; height: 26px; font-size: 0.85em;" />
+            <input type="text" name="explodeCondition" value="${escapeHTML(s.explodeCondition ?? '')}" placeholder="e.g. x8" style="width: 100%; height: 26px; font-size: 0.85em;" />
           </div>
         </div>
 
@@ -3416,59 +3436,69 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
           .split(",")
           .map(a => a.trim())
           .filter(Boolean);
+        const rawDamageTypeChoices = String(getVal("damageTypeChoices") || "")
+          .split(",")
+          .map(t => t.trim().toLowerCase())
+          .filter(Boolean);
+
+        const spellData = {
+          ...s,
+          spellName: newSpellName,
+          spellAbility: getVal("spellAbility") || "int",
+          baseLevel: Number(getVal("baseLevel")) || 0,
+          resolutionMethod: getVal("resolutionMethod") || "attack",
+          saveAbility: getVal("saveAbility") || "dex",
+          saveSuccess: getVal("saveSuccess") || "half",
+          isMultiAttack: getCheck("isMultiAttack"),
+          attackCount: Number(getVal("attackCount")) || 1,
+          upcastAttacks: Number(getVal("upcastAttacks")) || 0,
+          cantripAttackScaling: getCheck("cantripAttackScaling"),
+          projectileCount: Number(getVal("projectileCount")) || 3,
+          upcastProjectiles: (() => {
+            const v = getVal("upcastProjectiles");
+            return v === "" || v == null ? 1 : (Number.isFinite(Number(v)) ? Number(v) : 1);
+          })(),
+          addAbilityModToValue: getCheck("addAbilityModToValue"),
+          castingTime: getVal("castingTime")?.trim() || "1 Action",
+          range: getVal("range")?.trim() || "Touch",
+          duration: getVal("duration")?.trim() || "Instantaneous",
+          concentration: getCheck("concentration"),
+          targetType: getVal("targetType") || "creature",
+          areaShape: getVal("areaShape") || "cone",
+          areaSize: getVal("areaSize")?.trim() || "",
+          summary: getVal("summary")?.trim() || "",
+          damageDiceCount: Number(getVal("damageDiceCount")) || 0,
+          damageDieSize: getVal("damageDieSize"),
+          extraDiceFormula: getVal("extraDiceFormula")?.trim() || "",
+          upcastDiceFormula: getVal("upcastDiceFormula")?.trim() || "",
+          damageMode: getVal("damageMode"),
+          damageType: getVal("damageType") || "fire",
+          flatDamageBonus: Number(getVal("flatDamageBonus")) || 0,
+          explodeCondition: getVal("explodeCondition")?.trim() || "",
+          chaosJump: getCheck("chaosJump"),
+          upcastMode: getVal("upcastMode") || "",
+          projectileLabel: getVal("projectileLabel")?.trim() || "",
+          autoHit: getCheck("autoHit"),
+          ddbDicePerUnit: Number.isFinite(parsedDdbDice) && parsedDdbDice > 0 ? parsedDdbDice : null,
+          executionMode: getVal("executionMode") || "custom",
+          aliases: rawAliases,
+          CRIT_THRESHOLD: Number(getVal("CRIT_THRESHOLD")) || 20,
+          attackModifier: Number(getVal("attackModifier")) || 0,
+          isCantripScale: getCheck("isCantripScale"),
+          superAdv: getCheck("superAdv"),
+          components: s.components || { v: true, s: true, m: false, costly: false, description: "" },
+          isFavorite: Boolean(s.isFavorite),
+          isCustomEdited: true
+        };
+        if (rawDamageTypeChoices.length > 0) {
+          spellData.damageTypeChoices = rawDamageTypeChoices;
+        } else {
+          delete spellData.damageTypeChoices;
+        }
 
         return {
           newSpellName,
-          spellData: {
-            spellName: newSpellName,
-            spellAbility: getVal("spellAbility"),
-            baseLevel: Number(getVal("baseLevel")) || 0,
-            resolutionMethod: getVal("resolutionMethod") || "attack",
-            saveAbility: getVal("saveAbility") || "dex",
-            saveSuccess: getVal("saveSuccess") || "half",
-            isMultiAttack: getCheck("isMultiAttack"),
-            attackCount: Number(getVal("attackCount")) || 1,
-            upcastAttacks: Number(getVal("upcastAttacks")) || 0,
-            cantripAttackScaling: getCheck("cantripAttackScaling"),
-            projectileCount: Number(getVal("projectileCount")) || 3,
-            upcastProjectiles: Number(getVal("upcastProjectiles")) || 1,
-            addAbilityModToValue: getCheck("addAbilityModToValue"),
-            castingTime: getVal("castingTime")?.trim() || "1 Action",
-            range: getVal("range")?.trim() || "Touch",
-            duration: getVal("duration")?.trim() || "Instantaneous",
-            concentration: getCheck("concentration"),
-            targetType: getVal("targetType") || "creature",
-            areaShape: getVal("areaShape") || "cone",
-            areaSize: getVal("areaSize")?.trim() || "",
-            summary: getVal("summary")?.trim() || "",
-            damageDiceCount: Number(getVal("damageDiceCount")) || 0,
-            damageDieSize: getVal("damageDieSize"),
-            extraDiceFormula: getVal("extraDiceFormula")?.trim() || "",
-            upcastDiceFormula: getVal("upcastDiceFormula")?.trim() || "",
-            damageMode: getVal("damageMode"),
-            damageType: getVal("damageType") || "fire",
-            flatDamageBonus: Number(getVal("flatDamageBonus")) || 0,
-            explodeCondition: getVal("explodeCondition")?.trim() || "",
-            chaosJump: getCheck("chaosJump"),
-            upcastMode: getVal("upcastMode") || "",
-            projectileLabel: getVal("projectileLabel")?.trim() || "",
-            autoHit: getCheck("autoHit"),
-            ddbDicePerUnit: Number.isFinite(parsedDdbDice) && parsedDdbDice > 0 ? parsedDdbDice : null,
-            executionMode: getVal("executionMode") || "custom",
-            aliases: rawAliases,
-            ...(s.damageTypeChoices ? { damageTypeChoices: s.damageTypeChoices } : {}),
-            ...(s.conditionalDie ? { conditionalDie: s.conditionalDie } : {}),
-            ...(s.rider ? { rider: s.rider } : {}),
-            ...(s.bounceOnDoubles !== undefined ? { bounceOnDoubles: s.bounceOnDoubles } : {}),
-            CRIT_THRESHOLD: Number(getVal("CRIT_THRESHOLD")) || 20,
-            attackModifier: Number(getVal("attackModifier")) || 0,
-            isCantripScale: getCheck("isCantripScale"),
-            superAdv: getCheck("superAdv"),
-            components: s.components || { v: true, s: true, m: false, costly: false, description: "" },
-            ...(s.itemId ? { itemId: s.itemId } : {}),
-            isFavorite: Boolean(s.isFavorite),
-            isCustomEdited: true
-          }
+          spellData
         };
       };
 
@@ -3484,6 +3514,21 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
 
               if (newSpellName !== name) {
                 delete spells[name];
+                const assignedSlots = foundry.utils.deepClone(
+                  window.CustomRolls.getProfileData(actor, "hudAssignedSlots") ||
+                  actor.getFlag("world", "hudAssignedSlots") || {}
+                );
+                let hudUpdated = false;
+                for (const slotData of Object.values(assignedSlots)) {
+                  if (slotData?.category === "spells" && slotData?.name === name) {
+                    slotData.name = newSpellName;
+                    hudUpdated = true;
+                  }
+                }
+                if (hudUpdated) {
+                  await window.CustomRolls.setProfileData(actor, "hudAssignedSlots", assignedSlots);
+                  await actor.setFlag("world", "hudAssignedSlots", assignedSlots, { recursive: false });
+                }
               }
               spells[newSpellName] = spellData;
 
@@ -3523,6 +3568,7 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
           const areaGroup = html.find('#areaDetailsGroup');
           const damageModeSelect = html.find('#damageModeSelect');
           const fixedGroup = html.find('#fixedDamageTypeGroup');
+          const choiceGroup = html.find('#choiceDamageTypesGroup');
 
           isMultiCheck.on('change', () => {
             multiDetails.toggle(isMultiCheck.is(':checked'));
@@ -3533,7 +3579,9 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
           });
 
           damageModeSelect.on('change', () => {
-            fixedGroup.toggle(damageModeSelect.val() === 'static');
+            const dm = damageModeSelect.val();
+            fixedGroup.toggle(dm === 'static');
+            choiceGroup.toggle(dm === 'choice');
           });
 
           resSelect.on('change', () => {

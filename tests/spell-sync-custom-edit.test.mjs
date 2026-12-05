@@ -1,6 +1,10 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { syncSpellsWithSheet } from "../modules/custom-rolls.js";
+import {
+  syncSpellsWithSheet,
+  resolveSpellDamageTypeChoices,
+  DEFAULT_SPELL_DAMAGE_TYPE_CHOICES
+} from "../modules/custom-rolls.js";
 
 describe("syncSpellsWithSheet custom edit preservation", () => {
   const prevGame = globalThis.game;
@@ -115,5 +119,44 @@ describe("syncSpellsWithSheet custom edit preservation", () => {
     // Unedited spell should be refreshed from sheet while keeping isFavorite
     assert.notEqual(result["Magic Missile"].damageDiceCount, 99);
     assert.equal(result["Magic Missile"].isFavorite, true);
+  });
+});
+
+describe("resolveSpellDamageTypeChoices", () => {
+  it("returns empty for static/chaos spells and non-damaging healing modes", () => {
+    assert.deepEqual(resolveSpellDamageTypeChoices({ damageMode: "static", resolutionMethod: "attack" }), []);
+    assert.deepEqual(resolveSpellDamageTypeChoices({ damageMode: "chaos", resolutionMethod: "attack" }), []);
+    assert.deepEqual(resolveSpellDamageTypeChoices({ damageMode: "choice", resolutionMethod: "heal" }), []);
+    assert.deepEqual(resolveSpellDamageTypeChoices({ damageMode: "choice", resolutionMethod: "temp_hp" }), []);
+    assert.deepEqual(resolveSpellDamageTypeChoices({ damageMode: "choice", resolutionMethod: "max_hp" }), []);
+  });
+
+  it("returns default 10 types when damageMode is choice and no custom list is set", () => {
+    assert.deepEqual(
+      resolveSpellDamageTypeChoices({ damageMode: "choice", resolutionMethod: "attack" }),
+      DEFAULT_SPELL_DAMAGE_TYPE_CHOICES
+    );
+  });
+
+  it("returns normalized damageTypeChoices when provided", () => {
+    assert.deepEqual(
+      resolveSpellDamageTypeChoices({
+        damageMode: "choice",
+        resolutionMethod: "save",
+        damageTypeChoices: ["Acid", " Cold ", "Fire"]
+      }),
+      ["acid", "cold", "fire"]
+    );
+  });
+
+  it("supports legacy hasDamageTypeChoice + damageTypes", () => {
+    assert.deepEqual(
+      resolveSpellDamageTypeChoices({
+        damageMode: "static",
+        hasDamageTypeChoice: true,
+        damageTypes: ["lightning", "thunder"]
+      }),
+      ["lightning", "thunder"]
+    );
   });
 });
