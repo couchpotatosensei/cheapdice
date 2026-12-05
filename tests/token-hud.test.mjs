@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isHudSpellFromItem, prepareHudSpellSlotConfig } from "../modules/token-hud.js";
+import {
+  isHudSpellFromItem,
+  prepareHudSpellSlotConfig,
+  resolveHudSummaryActor,
+  buildHudSummaryHtml,
+  handleHudChatCommand
+} from "../modules/token-hud.js";
 import { MODULE_ID, FLAGS } from "../src/constants.js";
 
 function makeActor({ ddbSlots = false, slots = {}, items = [] } = {}) {
@@ -105,4 +111,106 @@ test("prepareHudSpellSlotConfig leaves item-sourced spells untouched (neither ch
   assert.equal(itemSpellCfg.castLevel, undefined);
   assert.equal(itemSpellCfg.skipSlotDeduction, undefined);
   assert.equal(itemSpellCfg.deductChargeItemId, undefined);
+});
+
+test("resolveHudSummaryActor prefers controlled token actor over user character", () => {
+  const tokenActor = { name: "Token Hero" };
+  const charActor = { name: "Assigned Hero" };
+
+  assert.equal(
+    resolveHudSummaryActor({ controlledTokens: [{ actor: tokenActor }], userCharacter: charActor }),
+    tokenActor
+  );
+  assert.equal(
+    resolveHudSummaryActor({ controlledTokens: [], userCharacter: charActor }),
+    charActor
+  );
+  assert.equal(
+    resolveHudSummaryActor({ controlledTokens: [], userCharacter: null }),
+    null
+  );
+});
+
+test("buildHudSummaryHtml lists assigned Weapon, Spell, Macro, and Unassigned slots", () => {
+  const prevGame = globalThis.game;
+  const prevWindow = globalThis.window;
+  try {
+    globalThis.window = {};
+    globalThis.game = {
+      user: { isGM: false, hotbar: { 49: "macro-3" } },
+      macros: new Map([["macro-3", { name: "Dash Macro" }]]),
+      modules: new Map()
+    };
+    const actor = {
+      name: "Aelar <Rogue>",
+      flags: {
+        [MODULE_ID]: {
+          hudAssignedSlots: {
+            1: { name: "Rapier", category: "weapons" },
+            2: { name: "Booming Blade", category: "spells" }
+          }
+        }
+      }
+    };
+
+    const html = buildHudSummaryHtml(actor);
+    assert.match(html, /HUD Actions — Aelar &lt;Rogue&gt;/);
+    assert.match(html, /Rapier/);
+    assert.match(html, /Weapon/);
+    assert.match(html, /Booming Blade/);
+    assert.match(html, /Spell/);
+    assert.match(html, /Dash Macro/);
+    assert.match(html, /Macro/);
+    assert.match(html, /Unassigned/);
+  } finally {
+    globalThis.game = prevGame;
+    globalThis.window = prevWindow;
+  }
+});
+
+test("handleHudChatCommand intercepts /hud and whispers summary only to the user", async () => {
+  const prevGame = globalThis.game;
+  const prevWindow = globalThis.window;
+  const createdMessages = [];
+  try {
+    globalThis.window = {};
+    globalThis.game = {
+      user: { id: "player-1", isGM: false, hotbar: {} },
+      macros: new Map(),
+      modules: new Map()
+    };
+    const actor = {
+      name: "Lyra",
+      flags: {
+        [MODULE_ID]: {
+          hudAssignedSlots: {
+            1: { name: "Longbow", category: "weapons" }
+          }
+        }
+      }
+    };
+    const chatMessageApi = {
+      getSpeaker: ({ actor: a }) => ({ alias: a.name }),
+      create: async (data) => {
+        createdMessages.push(data);
+        return data;
+      }
+    };
+
+    assert.equal(handleHudChatCommand({}, "/r 1d20", {}, { actor, chatMessageApi }), true);
+    assert.equal(handleHudChatCommand({}, "/hudfoo", {}, { actor, chatMessageApi }), true);
+    assert.equal(createdMessages.length, 0);
+
+    const handled = handleHudChatCommand({}, "<p>/hud</p>", {}, { actor, chatMessageApi });
+    assert.equal(handled, false);
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert.equal(createdMessages.length, 1);
+    assert.deepEqual(createdMessages[0].whisper, ["player-1"]);
+    assert.equal(createdMessages[0].user, "player-1");
+    assert.match(createdMessages[0].content, /Longbow/);
+  } finally {
+    globalThis.game = prevGame;
+    globalThis.window = prevWindow;
+  }
 });

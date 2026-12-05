@@ -1,5 +1,5 @@
 import { MODULE_ID, SETTINGS, FLAGS } from "../src/constants.js";
-import { getButtonInfo, runHudButtonSlot } from "./token-hud.js";
+import { getButtonInfo, runHudButtonSlot, sendHudSummaryWhisper } from "./token-hud.js";
 import { getActorSpellBonuses, getActorToolEntries, resolveToolCheckData } from "./socket-handlers.js";
 import { normalizeSpell, getSpellQuirk, loadSpellQuirks } from "./spell-adapter.js";
 
@@ -9087,6 +9087,20 @@ Click a numbered modifier badge to execute a roll.</div>
           { num: 4, hotbar: 50 }
         ];
 
+        function createHudSummaryButton(extraStyle = "") {
+          const btn = $(`
+            <button type="button" class="dice-stuff-side-tab-btn" title="Whisper HUD Action List (/hud)" style="${extraStyle}">
+              <i class="fas fa-list-ol"></i>
+            </button>
+          `);
+          btn.on("click", async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            await sendHudSummaryWhisper({ actor });
+          });
+          return btn;
+        }
+
         function populateActionButtons(container, isMinimizedLayout) {
           const diceTabBtn = $(`
             <button type="button" class="dice-stuff-side-tab-btn ${isDiceFlyoutOpen ? 'tab-assigned' : ''}" ${isMinimizedLayout ? '' : 'id="dice-stuff-flyout-trigger"'} title="Quick Dice Tray" style="${isMinimizedLayout ? '' : 'margin-bottom: 2px;'} ${isDiceFlyoutOpen ? 'border-color: #2563eb; color: #2563eb;' : ''}">
@@ -9119,6 +9133,8 @@ Click a numbered modifier badge to execute a roll.</div>
 
             container.append(tabBtn);
           }
+
+          container.append(createHudSummaryButton(isMinimizedLayout ? "" : "margin-top: 2px;"));
 
           let flyoutTray = container.find(".dice-stuff-flyout-tray");
           if (!isDiceFlyoutOpen) {
@@ -9583,6 +9599,7 @@ Click a numbered modifier badge to execute a roll.</div>
             });
             hudRow.append(slotBtn);
           }
+          hudRow.append(createHudSummaryButton());
           container.empty().append(hudRow);
         }
 

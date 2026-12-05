@@ -396,7 +396,129 @@ export async function runHudButtonSlot(actor, buttonNumber, slotIndex, token = n
   ui.notifications.info(`Button ${buttonNumber}: No action is assigned.`);
 }
 
+export const HUD_ACTION_SLOTS = [
+  { num: 1, hotbar: 47 },
+  { num: 2, hotbar: 48 },
+  { num: 3, hotbar: 49 },
+  { num: 4, hotbar: 50 }
+];
+
+function escapeHudHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Resolves the target actor for `/hud` summary whispers.
+ * Prefers the currently controlled token's actor, falling back to the user's assigned character.
+ * @param {{ controlledTokens?: Array<object>, userCharacter?: object|null }} [options]
+ * @returns {object|null}
+ */
+export function resolveHudSummaryActor(options = {}) {
+  const controlled = options.controlledTokens ?? globalThis.canvas?.tokens?.controlled ?? [];
+  const tokenActor = controlled.find((t) => t?.actor)?.actor || null;
+  if (tokenActor) return tokenActor;
+  return options.userCharacter ?? globalThis.game?.user?.character ?? null;
+}
+
+/**
+ * Builds an HTML summary card listing the actor's assigned HUD action slots (1-4).
+ * @param {object} actor
+ * @param {{ previewAsPlayer?: boolean }} [options]
+ * @returns {string}
+ */
+export function buildHudSummaryHtml(actor, options = {}) {
+  const actorName = escapeHudHtml(actor?.name || "Character");
+  const rows = HUD_ACTION_SLOTS.map(({ num, hotbar }) => {
+    const info = getButtonInfo(actor, num, hotbar, options);
+    const isEmpty = info.type === "Empty";
+    const label = isEmpty ? "Unassigned" : escapeHudHtml(info.name);
+    const typeBadge = escapeHudHtml(info.type);
+    const rowStyle = isEmpty
+      ? "display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:4px;background:rgba(0,0,0,0.04);opacity:0.65;"
+      : "display:flex;align-items:center;justify-content:space-between;padding:4px 6px;border-radius:4px;background:rgba(37,99,235,0.08);";
+    const badgeStyle = isEmpty
+      ? "font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(0,0,0,0.08);color:#555;"
+      : "font-size:10px;padding:1px 6px;border-radius:999px;background:#2563eb;color:#fff;font-weight:600;";
+    return `
+      <div style="${rowStyle}">
+        <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+          <strong style="display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:#1e293b;color:#fff;font-size:11px;flex-shrink:0;">${num}</strong>
+          <span style="font-weight:${isEmpty ? "400" : "600"};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${label}</span>
+        </span>
+        <span style="${badgeStyle}">${typeBadge}</span>
+      </div>`;
+  }).join("");
+
+  return `
+    <div class="gp-hud-summary-card" style="font-size:12px;line-height:1.35;">
+      <div style="font-weight:700;margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid rgba(0,0,0,0.12);">
+        HUD Actions — ${actorName}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        ${rows}
+      </div>
+    </div>`;
+}
+
+/**
+ * Whispers a private summary of HUD action slots (1-4) to the current user.
+ * @param {object} [options]
+ * @returns {Promise<object|null>}
+ */
+export async function sendHudSummaryWhisper(options = {}) {
+  const user = options.user ?? globalThis.game?.user ?? null;
+  const chatMessageApi = options.chatMessageApi ?? globalThis.ChatMessage;
+  const uiApi = options.uiApi ?? globalThis.ui;
+  const actor = options.actor ?? resolveHudSummaryActor(options);
+
+  if (!actor) {
+    uiApi?.notifications?.warn?.("Select a token or assign a character to view /hud actions.");
+    return null;
+  }
+
+  if (!chatMessageApi?.create) return null;
+
+  const speaker = chatMessageApi.getSpeaker?.({ actor }) ?? { alias: actor.name || "HUD" };
+  return await chatMessageApi.create({
+    user: user?.id,
+    speaker,
+    content: buildHudSummaryHtml(actor, options),
+    whisper: user?.id ? [user.id] : []
+  });
+}
+
+/**
+ * Intercepts `/hud` chat messages and whispers the current HUD action assignments.
+ * Returns false when handled so Foundry does not post `/hud` to public chat.
+ * @param {object} chatLog
+ * @param {string} message
+ * @param {object} chatData
+ * @param {object} [options]
+ * @returns {boolean}
+ */
+export function handleHudChatCommand(chatLog, message, chatData, options = {}) {
+  if (typeof message !== "string") return true;
+  const stripped = message
+    .trim()
+    .replace(/^<p>\s*/i, "")
+    .replace(/\s*<\/p>$/i, "")
+    .trim();
+  if (!/^\/hud(?:\s+.*)?$/i.test(stripped)) return true;
+
+  void sendHudSummaryWhisper(options);
+  return false;
+}
+
 export function initTokenHud() {
+  if (!globalThis.__gpHudCommandRegistered && globalThis.Hooks?.on) {
+    globalThis.__gpHudCommandRegistered = true;
+    Hooks.on("chatMessage", handleHudChatCommand);
+  }
   if (!getSetting("featureTokenHud")) return;
   if (globalThis.__gpTokenHudInitialized) return;
   globalThis.__gpTokenHudInitialized = true;
