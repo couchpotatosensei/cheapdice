@@ -3464,7 +3464,10 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
             attackModifier: Number(getVal("attackModifier")) || 0,
             isCantripScale: getCheck("isCantripScale"),
             superAdv: getCheck("superAdv"),
-            components: s.components || { v: true, s: true, m: false, costly: false, description: "" }
+            components: s.components || { v: true, s: true, m: false, costly: false, description: "" },
+            ...(s.itemId ? { itemId: s.itemId } : {}),
+            isFavorite: Boolean(s.isFavorite),
+            isCustomEdited: true
           }
         };
       };
@@ -3485,7 +3488,7 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
               spells[newSpellName] = spellData;
 
               await window.CustomRolls.setProfileData(actor, "spellConfigs", spells);
-              await actor.setFlag("world", "spellConfigs", spells);
+              await actor.setFlag("world", "spellConfigs", spells, { recursive: false });
               ui.notifications.info(`Updated "${newSpellName}" in Persistent Storage.`);
               renderUnifiedManager();
             }

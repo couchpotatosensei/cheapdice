@@ -728,6 +728,7 @@ export async function syncSpellsWithSheet(actor, { promptUser = true } = {}) {
     // Refresh definitions for all existing sheet spells without altering custom favorites/HUD slots
     let updatedAny = false;
     for (const { key, itemsGroup } of toUpdate) {
+      if (currentSpells[key]?.isCustomEdited) continue;
       const freshCfg = buildMergedConfigForGroup(itemsGroup);
       if (freshCfg) {
         // Preserve user state (favorites, custom assignments)
@@ -819,6 +820,7 @@ export async function syncSpellsWithSheet(actor, { promptUser = true } = {}) {
 
   // Also refresh definitions for existing spells while preserving favorite status
   for (const { key, itemsGroup } of toUpdate) {
+    if (currentSpells[key]?.isCustomEdited) continue;
     const freshCfg = buildMergedConfigForGroup(itemsGroup);
     if (freshCfg) {
       freshCfg.isFavorite = currentSpells[key]?.isFavorite ?? false;
