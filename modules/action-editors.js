@@ -3,7 +3,116 @@
 // =============================================================================
 
 import { MODULE_ID } from "../src/constants.js";
-import { buildQuirkJsonSnippet } from "./spell-adapter.js";
+import { buildQuirkJsonSnippet, getSpellQuirk } from "./spell-adapter.js";
+
+/**
+ * Render the shared collapsible Spell Rider & Conditions editor section.
+ * @param {object} [spellConfig={}]
+ * @returns {string}
+ */
+export function buildSpellRiderEditorHtml(spellConfig = {}) {
+  const firstRider = (Array.isArray(spellConfig?.riders) && spellConfig.riders[0])
+    || (spellConfig?.rider && typeof spellConfig.rider === "object" ? spellConfig.rider : null);
+  const riderKind = String(firstRider?.kind || (firstRider?.saveAbility ? "save" : (firstRider ? "effect" : ""))).toLowerCase();
+  const riderTrigger = String(firstRider?.trigger || "on_hit").toLowerCase();
+  const riderSaveAbil = String(firstRider?.saveAbility || "con").toLowerCase();
+  const riderFormula = String(firstRider?.formula || "");
+  const riderDmgType = String(firstRider?.damageType || "");
+  const riderEffect = String(firstRider?.effectSummary || "");
+  const condList = Array.isArray(spellConfig?.conditions)
+    ? spellConfig.conditions.join(", ")
+    : (Array.isArray(firstRider?.conditions) ? firstRider.conditions.join(", ") : "");
+  const topEffectSummary = String(spellConfig?.effectSummary || "");
+  const hasAny = Boolean(riderKind || condList || topEffectSummary);
+  const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  return `
+    <details class="cheapdice-spell-rider-editor" ${hasAny ? "open" : ""} style="border-top: 1px solid #eee; padding-top: 6px; margin-top: 8px; font-size: 0.8em;">
+      <summary style="font-weight: 600; cursor: pointer; color: #235d6e;">Spell Rider &amp; Conditions (Optional)</summary>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px;">
+        <label style="display: flex; flex-direction: column; gap: 2px;">
+          <span>Rider Kind</span>
+          <select name="riderKind" style="height: 24px; font-size: 0.95em;">
+            <option value="" ${!riderKind ? "selected" : ""}>None</option>
+            <option value="effect" ${riderKind === "effect" ? "selected" : ""}>Effect</option>
+            <option value="save" ${riderKind === "save" ? "selected" : ""}>Save</option>
+            <option value="heal" ${riderKind === "heal" ? "selected" : ""}>Heal (Half Dmg)</option>
+          </select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 2px;">
+          <span>Trigger</span>
+          <select name="riderTrigger" style="height: 24px; font-size: 0.95em;">
+            <option value="on_hit" ${riderTrigger === "on_hit" ? "selected" : ""}>On Hit</option>
+            <option value="on_fail" ${riderTrigger === "on_fail" ? "selected" : ""}>On Fail</option>
+            <option value="always" ${riderTrigger === "always" ? "selected" : ""}>Always / Rider</option>
+          </select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 2px;">
+          <span>Rider Save Ability</span>
+          <select name="riderSaveAbility" style="height: 24px; font-size: 0.95em;">
+            ${["str", "dex", "con", "int", "wis", "cha"].map(a => `<option value="${a}" ${riderSaveAbil === a ? "selected" : ""}>${a.toUpperCase()}</option>`).join("")}
+          </select>
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 2px;">
+          <span>Rider Roll Formula</span>
+          <input type="text" name="riderFormula" value="${esc(riderFormula)}" placeholder="e.g. 2d6" style="height: 24px; font-size: 0.95em;" />
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 2px;">
+          <span>Rider Damage Type</span>
+          <input type="text" name="riderDamageType" value="${esc(riderDmgType)}" placeholder="e.g. cold" style="height: 24px; font-size: 0.95em;" />
+        </label>
+        <label style="display: flex; flex-direction: column; gap: 2px;">
+          <span>Conditions (comma-sep)</span>
+          <input type="text" name="spellConditions" value="${esc(condList)}" placeholder="e.g. blinded, poisoned" style="height: 24px; font-size: 0.95em;" />
+        </label>
+      </div>
+      <label style="display: flex; flex-direction: column; gap: 2px; margin-top: 6px;">
+        <span>Rider Effect Summary</span>
+        <input type="text" name="riderEffectSummary" value="${esc(riderEffect)}" placeholder="e.g. Target is Poisoned until end of your next turn" style="height: 24px; font-size: 0.95em;" />
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 2px; margin-top: 6px;">
+        <span>Fallback Effect Summary (if no rider/condition)</span>
+        <input type="text" name="spellEffectSummary" value="${esc(topEffectSummary)}" placeholder="e.g. -2 AC/DEX saves, halved speed, no reactions" style="height: 24px; font-size: 0.95em;" />
+      </label>
+    </details>
+  `;
+}
+
+/**
+ * Parse Spell Rider & Conditions editor fields into spell config properties.
+ * @param {(name: string) => any} getVal
+ * @param {object[]} [existingRiders=[]]
+ * @returns {{ riders: object[], conditions: string[], effectSummary: string }}
+ */
+export function parseSpellRiderEditorInputs(getVal, existingRiders = []) {
+  const riderKind = String(getVal("riderKind") || "").trim().toLowerCase();
+  const riderTrigger = String(getVal("riderTrigger") || "on_hit").trim().toLowerCase() || "on_hit";
+  const riderSaveAbility = String(getVal("riderSaveAbility") || "con").trim().toLowerCase() || "con";
+  const riderFormula = String(getVal("riderFormula") || "").trim();
+  const riderDamageType = String(getVal("riderDamageType") || "").trim().toLowerCase();
+  const riderEffectSummary = String(getVal("riderEffectSummary") || "").trim();
+  const conditions = String(getVal("spellConditions") || "")
+    .split(",")
+    .map(c => c.trim().toLowerCase())
+    .filter(Boolean);
+  const effectSummary = String(getVal("spellEffectSummary") || "").trim();
+
+  const riders = [];
+  if (riderKind) {
+    const primary = { trigger: riderTrigger, kind: riderKind };
+    if (riderKind === "save") primary.saveAbility = riderSaveAbility;
+    if (riderFormula) primary.formula = riderFormula;
+    if (riderDamageType) primary.damageType = riderDamageType;
+    if (riderEffectSummary) primary.effectSummary = riderEffectSummary;
+    if (conditions.length > 0) primary.conditions = [...conditions];
+    riders.push(primary);
+    if (Array.isArray(existingRiders) && existingRiders.length > 1) {
+      riders.push(...existingRiders.slice(1));
+    }
+  }
+
+  return { riders, conditions, effectSummary };
+}
 
 function getSetting(key, fallback = true) {
   if (game.settings.settings.has(`${MODULE_ID}.${key}`)) {
@@ -1792,6 +1901,7 @@ export function initActionEditors() {
           <input type="checkbox" name="superAdv" style="margin: 0;" />
         </label>
       </div>
+      ${buildSpellRiderEditorHtml()}
     </form>
   `;
 
@@ -1806,6 +1916,7 @@ export function initActionEditors() {
               const getVal = (name) => html.find(`[name="${name}"]`).val();
               const getCheck = (name) => html.find(`[name="${name}"]`).is(':checked');
 
+              const riderFields = parseSpellRiderEditorInputs(getVal);
               const spellName = getVal("spellName")?.trim() || "New Spell";
               const spellData = {
                 itemId: getVal("itemId") || null,
@@ -1853,6 +1964,9 @@ export function initActionEditors() {
                   costly: getCheck("comp_costly"),
                   description: getVal("comp_desc")?.trim() || ""
                 },
+                riders: riderFields.riders,
+                conditions: riderFields.conditions,
+                effectSummary: riderFields.effectSummary,
                 isCustomEdited: true
               };
 
@@ -2000,7 +2114,10 @@ export function initActionEditors() {
                 else if (Array.isArray(rawSaveAbil)) rawSaveAbil = rawSaveAbil[0];
                 else if (typeof rawSaveAbil !== "string") rawSaveAbil = "dex";
                 html.find('select[name="saveAbility"]').val(rawSaveAbil || "dex");
-                html.find('select[name="saveSuccess"]').val(saveAct.save?.scaling === "half" ? "half" : "none");
+                let rawOnSave = saveAct.damage?.onSave ?? saveAct.save?.scaling;
+                if (rawOnSave instanceof Set) rawOnSave = Array.from(rawOnSave)[0];
+                else if (Array.isArray(rawOnSave)) rawOnSave = rawOnSave[0];
+                html.find('select[name="saveSuccess"]').val(String(rawOnSave || "").toLowerCase() === "half" ? "half" : "none");
               } else if (healAct) {
                 resSelect.val("heal");
               } else if (attackAct) {
@@ -2127,6 +2244,27 @@ export function initActionEditors() {
               html.find('input[name="upcastAttacks"]').val(0);
               html.find('input[name="cantripAttackScaling"]').prop('checked', false);
             }
+
+            // Populate Spell Rider & Conditions from quirk + item Active Effects
+            const quirk = getSpellQuirk(item.name);
+            const firstRider = (Array.isArray(quirk?.riders) && quirk.riders[0]) || (quirk?.rider && typeof quirk.rider === "object" ? quirk.rider : null);
+            const effectConds = new Set(Array.isArray(quirk?.conditions) ? quirk.conditions.map(c => String(c).toLowerCase()) : []);
+            const itemEffects = item.effects ? (typeof item.effects.values === "function" ? Array.from(item.effects.values()) : Array.from(item.effects)) : [];
+            for (const eff of itemEffects) {
+              const statuses = eff?.statuses instanceof Set ? Array.from(eff.statuses) : (Array.isArray(eff?.statuses) ? eff.statuses : []);
+              for (const st of statuses) {
+                const s = String(st || "").trim().toLowerCase();
+                if (s) effectConds.add(s);
+              }
+            }
+            html.find('select[name="riderKind"]').val(firstRider ? String(firstRider.kind || (firstRider.saveAbility ? "save" : "effect")).toLowerCase() : "");
+            html.find('select[name="riderTrigger"]').val(String(firstRider?.trigger || "on_hit").toLowerCase());
+            html.find('select[name="riderSaveAbility"]').val(String(firstRider?.saveAbility || "con").toLowerCase());
+            html.find('input[name="riderFormula"]').val(firstRider?.formula || "");
+            html.find('input[name="riderDamageType"]').val(firstRider?.damageType || "");
+            html.find('input[name="riderEffectSummary"]').val(firstRider?.effectSummary || "");
+            html.find('input[name="spellConditions"]').val(Array.from(effectConds).join(", "));
+            html.find('input[name="spellEffectSummary"]').val(quirk?.effectSummary || "");
 
             updateLayout();
           });
@@ -3422,6 +3560,7 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
             <input type="text" name="aliases" value="${Array.isArray(s.aliases) ? s.aliases.join(', ') : ''}" placeholder="e.g. Scorching Ray (2024)" />
           </label>
         </details>
+        ${buildSpellRiderEditorHtml(s)}
       </form>
     `;
 
@@ -3440,6 +3579,7 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
           .split(",")
           .map(t => t.trim().toLowerCase())
           .filter(Boolean);
+        const riderFields = parseSpellRiderEditorInputs(getVal, s.riders);
 
         const spellData = {
           ...s,
@@ -3487,6 +3627,9 @@ await globalThis.attackSocket.executeAsGM("${handlerName}", config, actor.id, ga
           isCantripScale: getCheck("isCantripScale"),
           superAdv: getCheck("superAdv"),
           components: s.components || { v: true, s: true, m: false, costly: false, description: "" },
+          riders: riderFields.riders,
+          conditions: riderFields.conditions,
+          effectSummary: riderFields.effectSummary,
           isFavorite: Boolean(s.isFavorite),
           isCustomEdited: true
         };

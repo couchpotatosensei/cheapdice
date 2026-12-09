@@ -4,8 +4,10 @@
 // =============================================================================
 
 import { MODULE_ID, SETTINGS, FLAGS } from "../src/constants.js";
-import { getCardDispositionWrapper, injectD20IntoRoll, injectDiceIntoRoll } from "./socket-handlers.js";
+import { buildSpellRidersHtml, getCardDispositionWrapper, injectD20IntoRoll, injectDiceIntoRoll } from "./socket-handlers.js";
 import { buildSpellConfigFromItem } from "./custom-rolls.js";
+import { getSpellQuirk } from "./spell-adapter.js";
+import { applySpellBuffOnActor, buildSpellBuffButtonHtml, getSpellBuffConfig } from "./spell-buffs.js";
 
 const DDB_WS_BASE_URL = "wss://game-log-api-live.dndbeyond.com/v1";
 const recentCrossSourceRolls = new Map();
@@ -1513,8 +1515,9 @@ export function resolveSpellSaveInfo(matchingItem, actor = null, actionName = ""
     const saveAct = activities.find((a) => a && (a.type === "save" || a.save));
     if (saveAct) {
       const saveAbil = unwrapDnd5eString(saveAct.save?.ability, "dex").toLowerCase();
-      const onSave = unwrapDnd5eString(saveAct.damage?.onSave || saveAct.save?.scaling, "half").toLowerCase();
-      const saveSuccess = onSave === "none" ? "none" : "half";
+      const onSaveRaw = unwrapDnd5eString(saveAct.damage?.onSave || saveAct.damage?.parts?.[0]?.onSave || saveAct.save?.scaling).toLowerCase();
+      const hasHalfDesc = !onSaveRaw && /half\s+as\s+much\s+damage|half\s+damage\s+on\s+a\s+successful\s+save/i.test(String(sys.description?.value || ""));
+      const saveSuccess = (onSaveRaw === "half" || hasHalfDesc) ? "half" : "none";
       const dcFormulaVal = Number(saveAct.save?.dc?.formula);
       const spellDC = Number.isFinite(dcFormulaVal) && dcFormulaVal > 0 ? dcFormulaVal : baseDC;
       return { isSaveSpell: true, saveAbility: saveAbil, saveSuccess, spellAbility, spellDC };
@@ -1523,8 +1526,9 @@ export function resolveSpellSaveInfo(matchingItem, actor = null, actionName = ""
     // Legacy dnd5e actionType === "save"
     if (sys.actionType === "save" || (isSpell && sys.save?.ability)) {
       const saveAbil = unwrapDnd5eString(sys.save?.ability, "dex").toLowerCase();
-      const scaling = unwrapDnd5eString(sys.save?.scaling, "half").toLowerCase();
-      const saveSuccess = scaling === "none" ? "none" : "half";
+      const scaling = unwrapDnd5eString(sys.damage?.onSave || sys.save?.scaling).toLowerCase();
+      const hasHalfDesc = !scaling && /half\s+as\s+much\s+damage|half\s+damage\s+on\s+a\s+successful\s+save/i.test(String(sys.description?.value || ""));
+      const saveSuccess = (scaling === "half" || hasHalfDesc) ? "half" : "none";
       return { isSaveSpell: true, saveAbility: saveAbil, saveSuccess, spellAbility, spellDC: baseDC };
     }
   }
@@ -1680,13 +1684,15 @@ export function buildDdbSpellAttackCardHtml(parsedRoll, actor, matchingItem, opt
   tags.push(levelTag);
 
   let targetLabel = "Creature(s)";
-  const tType = sys.target?.type;
+  const tType = sys.target?.type || sys.target?.template?.type;
   if (tType === "self") targetLabel = "Self";
   else if (tType === "point") targetLabel = "Point in Space";
   else if (tType === "object") targetLabel = "Object(s)";
-  else if (tType === "area") {
-    const shape = sys.target?.units ? `Area (${sys.target.value} ${sys.target.units})` : "Area";
-    targetLabel = shape;
+  else if (tType === "area" || ["cone", "cube", "line", "sphere", "cylinder", "radius"].includes(tType)) {
+    const size = sys.target?.value || sys.target?.template?.size;
+    const units = sys.target?.units || sys.target?.template?.units || "ft";
+    const shape = tType === "area" ? "Area" : (tType === "cylinder" || tType === "radius" ? "Sphere" : (tType.charAt(0).toUpperCase() + tType.slice(1)));
+    targetLabel = size ? `${shape} (${size} ${units})` : shape;
   }
   tags.push(`Target: ${targetLabel}`);
 
@@ -1717,18 +1723,18 @@ export function buildDdbSpellAttackCardHtml(parsedRoll, actor, matchingItem, opt
 
   const fullSpellDesc = (sys.description?.value || "").trim();
   const descBlock = fullSpellDesc ? `
-    <details style="margin-bottom: 6px; border: 1px solid rgba(75, 93, 136, 0.3); border-radius: 4px; padding: 5px 8px; background: rgba(75, 93, 136, 0.05);">
+    <details style="margin-bottom: 6px; border: 1px solid rgba(75, 93, 136, 0.55); border-radius: 4px; padding: 5px 8px; background: rgba(75, 93, 136, 0.05);">
       <summary style="font-weight: 700; font-size: 0.9em; color: #4b5d88; cursor: pointer; user-select: none; text-transform: uppercase; letter-spacing: 0.5px;">
         <i class="fas fa-sparkles" style="margin-right: 4px;"></i> Spell Description
       </summary>
-      <div class="spell-description-content" style="margin-top: 6px; font-size: 0.9em; line-height: 1.45; color: #2b3a4a; border-top: 1px solid rgba(75, 93, 136, 0.15); padding-top: 4px;">
+      <div class="spell-description-content" style="margin-top: 6px; font-size: 0.9em; line-height: 1.45; color: #2b3a4a; border-top: 1px solid rgba(75, 93, 136, 0.35); padding-top: 4px;">
         ${fullSpellDesc}
       </div>
     </details>
   ` : "";
 
   const d20_1 = Number(parsedRoll.keptD20 ?? parsedRoll.d20Values?.[0] ?? (parsedRoll.total - parsedRoll.modifier));
-  const d20_2 = Number(options.d20_2 ?? 12);
+  const d20_2 = Number(options.d20_2 ?? parsedRoll.d20Values?.[1] ?? 12);
   const total1 = Number(options.total1 ?? parsedRoll.total);
   const total2 = Number(options.total2 ?? (d20_2 + parsedRoll.modifier));
 
@@ -1737,11 +1743,11 @@ export function buildDdbSpellAttackCardHtml(parsedRoll, actor, matchingItem, opt
   const isFumble2 = d20_2 === 1;
 
   let atk1Style = "color: #2b3a4a;";
-  if (d20_1 === 20) atk1Style = "color: #18521e; font-weight: bold;";
+  if (d20_1 === 20) atk1Style = "color: #28a745; font-weight: bold;";
   else if (isFumble1) atk1Style = "color: #a33; font-weight: bold;";
 
-  let atk2Style = "color: #666;";
-  if (d20_2 === 20) atk2Style = "color: #18521e; font-weight: bold;";
+  let atk2Style = "color: #2b3a4a;";
+  if (d20_2 === 20) atk2Style = "color: #28a745; font-weight: bold;";
   else if (isFumble2) atk2Style = "color: #a33; font-weight: bold;";
 
   const dmg = options.damage || {};
@@ -1749,19 +1755,27 @@ export function buildDdbSpellAttackCardHtml(parsedRoll, actor, matchingItem, opt
   const maxCritBonus = dmg.critBonus ?? 0;
   const criticalTotal = dmg.criticalTotal ?? (baseDmg + maxCritBonus);
 
-  let damageType = (dmg.damageType || sys.damage?.parts?.[0]?.[1] || "fire").toLowerCase();
-  const typeDisplay = damageType.toUpperCase();
+  const activities = sys.activities
+    ? (typeof sys.activities.values === "function" ? Array.from(sys.activities.values()) : Object.values(sys.activities))
+    : [];
+  const actWithDmg = activities.find((a) => a?.damage?.parts?.length > 0);
+  const rawDmgType = unwrapDnd5eString(dmg.damageType, "")
+    || unwrapDnd5eString(actWithDmg?.damage?.parts?.[0]?.types, "")
+    || unwrapDnd5eString(sys.damage?.parts?.[0]?.[1], "")
+    || "fire";
+  const damageType = rawDmgType.toLowerCase();
+  const typeDisplay = escapeHtml(damageType.toUpperCase());
 
   const dmgDisplayHtml = isCrit
-    ? `<strong style="font-size: 1.05em; color: #2b3a4a;">${baseDmg}</strong> <span style="font-size: 0.85em; color: #18521e; font-weight: bold;">(+${maxCritBonus} crit)</span>`
+    ? `<strong style="font-size: 1.05em; color: #2b3a4a;">${baseDmg}</strong> <span style="font-size: 0.85em; color: #28a745; font-weight: bold;">(+${maxCritBonus} crit)</span>`
     : `<strong style="font-size: 1.05em; color: #2b3a4a;">${baseDmg}</strong>`;
 
   const summaryRow = `
-    <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; align-items: center; padding: 4px 2px; border-bottom: 1px dotted #ccc; font-size: 0.85em;">
-      <div><strong style="color: #4b5d88;">Attack</strong></div>
-      <div style="text-align: center;">
+    <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; align-items: center; padding: 5px 2px; border-bottom: 1px dotted #9aa3b2; font-size: 0.85em;">
+      <div><strong style="color: #4b5d88;">Roll 1</strong></div>
+      <div style="text-align: center; font-size: 1.15em;">
         <span style="${atk1Style}"><strong>${total1}</strong></span>
-        <span style="font-size: 0.85em; ${atk2Style}"> (${total2})</span>
+        <span style="${atk2Style}"><strong> (${total2})</strong></span>
       </div>
       <div style="text-align: right;">
         ${dmgDisplayHtml}
@@ -1771,6 +1785,14 @@ export function buildDdbSpellAttackCardHtml(parsedRoll, actor, matchingItem, opt
 
   const modDisplay = parsedRoll.modifier >= 0 ? `+${parsedRoll.modifier}` : `${parsedRoll.modifier}`;
   const displayFormula = dmg.numericFormula || dmg.formula || "";
+
+  const isCostly = Boolean(sys.materials?.cost || sys.materials?.consumed);
+  const matDesc = (sys.materials?.value || "").trim();
+  const costlyBlock = isCostly && matDesc ? `
+    <div style="font-size: 0.78em; color: #b35900; background: rgba(179, 89, 0, 0.08); padding: 3px 6px; border-radius: 3px; margin-bottom: 6px;">
+      <i class="fas fa-coins"></i> <strong>Requires:</strong> ${escapeHtml(matDesc)}
+    </div>
+  ` : "";
 
   return `
     <div style="font-family: inherit; color: #333;">
@@ -1785,24 +1807,26 @@ export function buildDdbSpellAttackCardHtml(parsedRoll, actor, matchingItem, opt
 
       ${descBlock}
 
-      <div style="background: rgba(0,0,0,0.03); border: 1px solid #d2d7df; border-radius: 4px; padding: 6px 8px; margin-bottom: 6px;">
-        <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; border-bottom: 1px solid #ddd; padding-bottom: 3px; margin-bottom: 3px; font-size: 0.75em; font-weight: bold; color: #777;">
-          <div>TARGET</div>
-          <div style="text-align: center;">ATK (ADV)</div>
-          <div style="text-align: right;">DMG</div>
+      ${costlyBlock}
+
+      <div style="background: rgba(0,0,0,0.03); border: 1px solid #8c96a6; border-radius: 4px; padding: 6px 8px; margin-bottom: 6px;">
+        <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; border-bottom: 1px solid #b5bcc7; padding-bottom: 3px; margin-bottom: 3px; font-size: 0.75em; font-weight: bold; color: #777;">
+          <div>Attack</div>
+          <div style="text-align: center;">To Hit (Adv/Dis)</div>
+          <div style="text-align: right;">Dmg</div>
         </div>
         ${summaryRow}
       </div>
 
-      <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; text-align: center;">
-        <div style="flex: 1; ${isCrit ? "border-right: 1px solid rgba(0,0,0,0.1);" : ""} padding: 0 4px;">
+      <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border: 1px solid #8c96a6; border-radius: 4px; padding: 6px 4px; text-align: center;">
+        <div style="flex: 1; ${isCrit ? "border-right: 1px solid rgba(0,0,0,0.22);" : ""} padding: 0 4px;">
           <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TOTAL</div>
           <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${baseDmg}</div>
         </div>
         ${isCrit ? `
-        <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.1); padding: 0 4px;">
-          <div style="font-size: 0.75em; font-weight: 600; color: #18520b;">CRITICAL TOTAL</div>
-          <div style="font-size: 1.25em; font-weight: bold; color: #18520b;">${criticalTotal}</div>
+        <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.22); padding: 0 4px;">
+          <div style="font-size: 0.75em; font-weight: 600; color: #28a745;">CRITICAL TOTAL</div>
+          <div style="font-size: 1.25em; font-weight: bold; color: #28a745;">${criticalTotal}</div>
         </div>` : ""}
         <div style="flex: 1; padding: 0 4px;">
           <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TYPE</div>
@@ -1816,8 +1840,8 @@ export function buildDdbSpellAttackCardHtml(parsedRoll, actor, matchingItem, opt
           <div><strong>Attack Mod:</strong> ${modDisplay}</div>
           <div><strong>Damage Formula:</strong> ${escapeHtml(displayFormula)} (${typeDisplay})</div>
           ${isCrit ? `<div><strong>Crunchy Crit Extra:</strong> +${maxCritBonus} (Max Dice)</div>` : ""}
-          <div style="margin-top: 6px; padding: 4px; background: rgba(0,0,0,0.02); border-radius: 4px; border: 1px solid #eee;">
-            <div style="font-weight: bold; font-size: 0.82em; color: #4b5d88; margin-bottom: 3px;">Attack Audit</div>
+          <div style="margin-top: 6px; padding: 4px; background: rgba(0,0,0,0.02); border-radius: 4px; border: 1px solid #b5bcc7;">
+            <div style="font-weight: bold; font-size: 0.82em; color: #4b5d88; margin-bottom: 3px;">Roll 1 Audit</div>
             <div style="display: flex; gap: 6px;">
               <div style="flex: 1; text-align: center;">
                 <div style="font-size: 0.75em; color: #777;">Roll</div>
@@ -1832,7 +1856,7 @@ export function buildDdbSpellAttackCardHtml(parsedRoll, actor, matchingItem, opt
             <div style="margin-top: 4px;">
               <div style="font-size: 0.75em; color: #777; text-align: center;">Base Damage</div>
               <div style="transform: scale(0.9); margin: -4px 0;">${dmg.renderHtml}</div>
-              ${isCrit ? `<div style="text-align: center; font-size: 0.78em; color: #18521e; font-weight: bold; margin-top: 2px;">+${maxCritBonus} Max Crit Added =${criticalTotal}</div>` : ""}
+              ${isCrit ? `<div style="text-align: center; font-size: 0.78em; color: #28a745; font-weight: bold; margin-top: 2px;">+${maxCritBonus} Max Crit Added =${criticalTotal}</div>` : ""}
             </div>` : ""}
           </div>
         </div>
@@ -1857,35 +1881,40 @@ export function buildDdbSpellSaveCardHtml(parsedRoll, actor, matchingItem, saveI
   const spellName = escapeHtml(matchingItem?.name || parsedRoll.actionName);
   const sys = matchingItem?.system || {};
 
-  const spellLvl = Number(sys.level ?? 0);
+  const spellLvl = sys.level ?? parsedRoll.castLevel ?? parsedRoll.spellLevel;
   const tags = [];
-  tags.push(spellLvl === 0 ? "Cantrip" : `Level ${spellLvl}`);
-
-  const rng = sys.range;
-  const rangeStr = rng?.value ? `${rng.value} ${rng.units || "ft"}` : (rng?.units || "Touch");
-  const targetType = sys.target?.type || sys.target?.template?.type;
-  let targetLabel = "Creature(s)";
-  if (targetType === "self" || String(rangeStr).toLowerCase() === "self") targetLabel = "Self";
-  else if (["cone", "cube", "line", "sphere", "cylinder", "radius"].includes(targetType)) {
-    const size = sys.target?.value || sys.target?.template?.size;
-    const shape = targetType === "cylinder" || targetType === "radius" ? "Sphere" : (targetType.charAt(0).toUpperCase() + targetType.slice(1));
-    targetLabel = size ? `${shape} (${size} ft)` : shape;
+  if (matchingItem?.type === "spell" || Number.isFinite(Number(spellLvl))) {
+    const lvlNum = Number(spellLvl ?? 0);
+    tags.push(lvlNum === 0 ? "Cantrip" : `Level ${lvlNum}`);
   }
-  tags.push(`Target: ${targetLabel}`);
 
-  const dur = sys.duration;
-  const durStr = dur?.value ? `${dur.value} ${dur.units || ""}`.trim() : (dur?.units || "Instantaneous");
-  tags.push(`Dur: ${durStr}`);
+  if (matchingItem?.system) {
+    const rng = sys.range;
+    const rangeStr = rng?.value ? `${rng.value} ${rng.units || "ft"}` : (rng?.units || "Touch");
+    const targetType = sys.target?.type || sys.target?.template?.type;
+    let targetLabel = "Creature(s)";
+    if (targetType === "self" || String(rangeStr).toLowerCase() === "self") targetLabel = "Self";
+    else if (["cone", "cube", "line", "sphere", "cylinder", "radius"].includes(targetType)) {
+      const size = sys.target?.value || sys.target?.template?.size;
+      const shape = targetType === "cylinder" || targetType === "radius" ? "Sphere" : (targetType.charAt(0).toUpperCase() + targetType.slice(1));
+      targetLabel = size ? `${shape} (${size} ft)` : shape;
+    }
+    tags.push(`Target: ${targetLabel}`);
 
-  const isConc = Boolean(sys.properties?.has?.("concentration") || sys.components?.concentration);
-  if (isConc) tags.push("Concentration");
+    const dur = sys.duration;
+    const durStr = dur?.value ? `${dur.value} ${dur.units || ""}`.trim() : (dur?.units || "Instantaneous");
+    tags.push(`Dur: ${durStr}`);
 
-  const comps = sys.properties || sys.components || {};
-  const compList = [];
-  if (comps.has ? comps.has("vocal") : comps.vocal) compList.push("V");
-  if (comps.has ? comps.has("somatic") : comps.somatic) compList.push("S");
-  if (comps.has ? comps.has("material") : comps.material) compList.push((sys.materials?.cost || sys.materials?.consumed) ? "M*" : "M");
-  if (compList.length > 0) tags.push(`Comp: ${compList.join(",")}`);
+    const isConc = Boolean(sys.properties?.has?.("concentration") || sys.components?.concentration);
+    if (isConc) tags.push("Concentration");
+
+    const comps = sys.properties || sys.components || {};
+    const compList = [];
+    if (comps.has ? comps.has("vocal") : comps.vocal) compList.push("V");
+    if (comps.has ? comps.has("somatic") : comps.somatic) compList.push("S");
+    if (comps.has ? comps.has("material") : comps.material) compList.push((sys.materials?.cost || sys.materials?.consumed) ? "M*" : "M");
+    if (compList.length > 0) tags.push(`Comp: ${compList.join(",")}`);
+  }
   tags.push("DDB");
 
   const tagsHtml = tags.map((t) => {
@@ -1895,48 +1924,60 @@ export function buildDdbSpellSaveCardHtml(parsedRoll, actor, matchingItem, saveI
     const border = isDdb ? "rgba(108, 117, 125, 0.4)" : (isC ? "rgba(163, 72, 72, 0.4)" : "rgba(114, 137, 218, 0.4)");
     const color = isDdb ? "#495057" : (isC ? "#a34848" : "#4b5d88");
     return `<span style="display: inline-block; background: ${bg}; border: 1px solid ${border}; border-radius: 3px; padding: 1px 5px; font-size: 0.75em; font-weight: 600; color: ${color};">${escapeHtml(t)}</span>`;
-  }).join("");
+  }).join(" ");
 
   const saveLabel = escapeHtml((saveInfo?.saveAbility || "dex").toUpperCase());
   const spellDC = Number(saveInfo?.spellDC) || 10;
   const saveSuccess = saveInfo?.saveSuccess || "half";
-  const normalDamageTotal = Number(parsedRoll.total) || 0;
+  const dmgSource = options.damage || parsedRoll.pairedDamage || null;
+  const normalDamageTotal = Number(dmgSource?.normalTotal ?? dmgSource?.total ?? parsedRoll.total) || 0;
   const halfDamage = Math.floor(normalDamageTotal / 2);
 
   const activities = sys.activities
     ? (typeof sys.activities.values === "function" ? Array.from(sys.activities.values()) : Object.values(sys.activities))
     : [];
   const actWithDmg = activities.find((a) => a?.damage?.parts?.length > 0);
-  const rawDmgType = parsedRoll.damageType
+  const rawDmgType = dmgSource?.damageType
+    || parsedRoll.damageType
     || unwrapDnd5eString(actWithDmg?.damage?.parts?.[0]?.types, "")
     || unwrapDnd5eString(sys.damage?.parts?.[0]?.[1], "")
     || "fire";
   const typeDisplay = escapeHtml(rawDmgType.toUpperCase());
 
-  const diceRollBlock = options.rollHtml1
-    ? `<div style="transform: scale(0.96); margin: -2px 0;">${options.rollHtml1}</div>`
+  const damageFormulaStr = String(dmgSource?.formula || parsedRoll.formula || "").trim();
+  const damageHeaderHtml = damageFormulaStr
+    ? `<div style="text-align: center; font-weight: 600; font-size: 0.85em; color: #4b5d88; margin: 4px 0 2px;">${typeDisplay} DAMAGE (${escapeHtml(damageFormulaStr)})</div>`
+    : "";
+
+  const rollHtml = dmgSource?.renderHtml || options.rollHtml1 || "";
+  const diceRollBlock = rollHtml
+    ? `<div style="transform: scale(0.96); margin: -2px 0;">${rollHtml}</div>`
     : "";
 
   const damageTotalDisplay = saveSuccess === "half"
     ? `
-      <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
-        <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.1);">
+      <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border: 1px solid #8c96a6; border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
+        <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.22); padding: 0 4px;">
           <div style="font-size: 0.75em; font-weight: 600; color: #a34848;">FAILED SAVE</div>
           <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${normalDamageTotal}</div>
         </div>
-        <div style="flex: 1;">
+        <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.22); padding: 0 4px;">
           <div style="font-size: 0.75em; font-weight: 600; color: #4b5d88;">SUCCESSFUL SAVE</div>
           <div style="font-size: 1.25em; font-weight: bold; color: #555;">${halfDamage}</div>
+        </div>
+        <div style="flex: 1; padding: 0 4px;">
+          <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TYPE</div>
+          <div style="font-size: 1.1em; font-weight: bold; color: #2b3a4a;">${typeDisplay}</div>
         </div>
       </div>
     `
     : `
-      <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
+      <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border: 1px solid #8c96a6; border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
         <div>
           <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TOTAL</div>
           <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${normalDamageTotal}</div>
         </div>
-        <div style="border-left: 1px solid rgba(0,0,0,0.1); padding-left: 14px;">
+        <div style="border-left: 1px solid rgba(0,0,0,0.22); padding-left: 14px;">
           <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TYPE</div>
           <div style="font-size: 1.1em; font-weight: bold; color: #2b3a4a;">${typeDisplay}</div>
         </div>
@@ -1949,11 +1990,11 @@ export function buildDdbSpellSaveCardHtml(parsedRoll, actor, matchingItem, saveI
 
   const fullSpellDesc = (sys.description?.value || "").trim();
   const descriptionHtmlBlock = fullSpellDesc ? `
-    <details style="margin-bottom: 6px; border: 1px solid rgba(75, 93, 136, 0.3); border-radius: 4px; padding: 5px 8px; background: rgba(75, 93, 136, 0.05);">
+    <details style="margin-bottom: 6px; border: 1px solid rgba(75, 93, 136, 0.55); border-radius: 4px; padding: 5px 8px; background: rgba(75, 93, 136, 0.05);">
       <summary style="font-weight: 700; font-size: 0.9em; color: #4b5d88; cursor: pointer; user-select: none; text-transform: uppercase; letter-spacing: 0.5px;">
         <i class="fas fa-sparkles" style="margin-right: 4px;"></i> Spell Description
       </summary>
-      <div class="spell-description-content" style="margin-top: 6px; font-size: 0.9em; line-height: 1.45; color: #2b3a4a; border-top: 1px solid rgba(75, 93, 136, 0.15); padding-top: 4px;">
+      <div class="spell-description-content" style="margin-top: 6px; font-size: 0.9em; line-height: 1.45; color: #2b3a4a; border-top: 1px solid rgba(75, 93, 136, 0.35); padding-top: 4px;">
         ${fullSpellDesc}
       </div>
     </details>
@@ -1966,6 +2007,18 @@ export function buildDdbSpellSaveCardHtml(parsedRoll, actor, matchingItem, saveI
       <i class="fas fa-coins"></i> <strong>Requires:</strong> ${escapeHtml(matDesc)}
     </div>
   ` : "";
+
+  let riderConfig = options.spellConfig || null;
+  if (!riderConfig && matchingItem?.type === "spell") {
+    try {
+      riderConfig = buildSpellConfigFromItem(matchingItem, actor);
+    } catch (_err) {
+      riderConfig = null;
+    }
+  }
+  const ridersHtml = riderConfig
+    ? buildSpellRidersHtml(riderConfig, spellDC, normalDamageTotal, actor?.id || "")
+    : "";
 
   return `
     <div style="font-family: inherit; color: #333;">
@@ -1982,10 +2035,11 @@ export function buildDdbSpellSaveCardHtml(parsedRoll, actor, matchingItem, saveI
 
       ${costlyBlock}
 
-      <div style="background: rgba(43, 116, 137, 0.1); border: 1px solid rgba(43, 116, 137, 0.35); border-radius: 4px; padding: 6px; text-align: center; margin-bottom: 6px;">
+      <button type="button" class="cheapdice-dc-save-btn" data-ability="${escapeHtml(String(saveInfo?.saveAbility instanceof Set ? Array.from(saveInfo.saveAbility)[0] : (Array.isArray(saveInfo?.saveAbility) ? saveInfo.saveAbility[0] : (saveInfo?.saveAbility || "dex"))).trim().toLowerCase() || "dex")}" data-dc="${spellDC}" title="Click to roll ${saveLabel} Saving Throw (DC ${spellDC}) for selected token(s)" style="width: 100%; background: rgba(43, 116, 137, 0.1); border: 1px solid rgba(43, 116, 137, 0.35); border-radius: 4px; padding: 6px; text-align: center; margin-bottom: 6px; cursor: pointer; display: block;">
         <div style="font-size: 1.05em; font-weight: bold; color: #235d6e;">DC ${spellDC} ${saveLabel} Saving Throw</div>
-      </div>
+      </button>
 
+      ${damageHeaderHtml}
       ${diceRollBlock}
 
       ${damageTotalDisplay}
@@ -1994,9 +2048,10 @@ export function buildDdbSpellSaveCardHtml(parsedRoll, actor, matchingItem, saveI
         <summary style="font-weight: 600; font-size: 0.82em; color: #666; cursor: pointer;">Formula Breakdown</summary>
         <div style="padding-top: 4px; border-top: 1px solid #e0e0e0; font-size: 0.8em; color: #555; margin-top: 3px;">
           <div><strong>Spell Save DC:</strong> 8 + PB (${prof}) + ${escapeHtml(spellAbil)} (${abilMod}) = DC ${spellDC}</div>
-          <div><strong>Damage:</strong> ${escapeHtml(parsedRoll.formula || "")} (${typeDisplay})</div>
+          <div><strong>Damage:</strong> ${escapeHtml(damageFormulaStr)} (${typeDisplay})</div>
         </div>
       </details>
+      ${ridersHtml}
     </div>
   `;
 }
@@ -2056,11 +2111,11 @@ export function buildDdbSpellHealCardHtml(parsedRoll, actor = null, matchingItem
 
   const fullSpellDesc = (sys.description?.value || "").trim();
   const descriptionHtmlBlock = fullSpellDesc ? `
-    <details style="margin-bottom: 6px; border: 1px solid rgba(75, 93, 136, 0.3); border-radius: 4px; padding: 5px 8px; background: rgba(75, 93, 136, 0.05);">
+    <details style="margin-bottom: 6px; border: 1px solid rgba(75, 93, 136, 0.55); border-radius: 4px; padding: 5px 8px; background: rgba(75, 93, 136, 0.05);">
       <summary style="font-weight: 700; font-size: 0.9em; color: #4b5d88; cursor: pointer; user-select: none; text-transform: uppercase; letter-spacing: 0.5px;">
         <i class="fas fa-sparkles" style="margin-right: 4px;"></i> Spell Description
       </summary>
-      <div class="spell-description-content" style="margin-top: 6px; font-size: 0.9em; line-height: 1.45; color: #2b3a4a; border-top: 1px solid rgba(75, 93, 136, 0.15); padding-top: 4px;">
+      <div class="spell-description-content" style="margin-top: 6px; font-size: 0.9em; line-height: 1.45; color: #2b3a4a; border-top: 1px solid rgba(75, 93, 136, 0.35); padding-top: 4px;">
         ${fullSpellDesc}
       </div>
     </details>
@@ -2120,22 +2175,27 @@ export function buildDdbSpellHealCardHtml(parsedRoll, actor = null, matchingItem
  * @returns {string}
  */
 export function buildDdbCustomChatCardHtml(parsedRoll, actor = null, options = {}) {
-  // If this roll is an attack from a spell, render Dice Stuff's exact spell attack layout
-  if (parsedRoll.rollType === "attack" && options.matchingItem?.type === "spell") {
-    const spellHtml = buildDdbSpellAttackCardHtml(parsedRoll, actor, options.matchingItem, options);
-    if (typeof getCardDispositionWrapper === "function") {
-      return getCardDispositionWrapper(actor, options.token, options.userId, spellHtml);
-    }
-    return spellHtml;
-  }
+  const quirk = getSpellQuirk(options.matchingItem?.name || parsedRoll.actionName);
+  const isUtilityQuirk = quirk?.resolutionMethod === "other";
 
-  // If this roll is damage from a save spell, render Dice Stuff's exact spell save layout
-  if (parsedRoll.rollType === "damage" && options.saveInfo?.isSaveSpell) {
+  // If this roll is damage from a save spell (or a save+damage spell roll), render Dice Stuff's exact spell save layout
+  const hasSaveDamage = parsedRoll.rollType === "damage"
+    || (parsedRoll.rollType === "spell" && Boolean(options.damage || parsedRoll.pairedDamage));
+  if (hasSaveDamage && options.saveInfo?.isSaveSpell && !(isUtilityQuirk && parsedRoll.rollType === "spell")) {
     const saveHtml = buildDdbSpellSaveCardHtml(parsedRoll, actor, options.matchingItem, options.saveInfo, options);
     if (typeof getCardDispositionWrapper === "function") {
       return getCardDispositionWrapper(actor, options.token, options.userId, saveHtml);
     }
     return saveHtml;
+  }
+
+  // If this roll is an attack from a spell, render Dice Stuff's exact spell attack layout
+  if ((parsedRoll.rollType === "attack" || parsedRoll.rollType === "spell") && options.matchingItem?.type === "spell" && !options.saveInfo?.isSaveSpell && !(isUtilityQuirk && parsedRoll.rollType === "spell")) {
+    const spellHtml = buildDdbSpellAttackCardHtml(parsedRoll, actor, options.matchingItem, options);
+    if (typeof getCardDispositionWrapper === "function") {
+      return getCardDispositionWrapper(actor, options.token, options.userId, spellHtml);
+    }
+    return spellHtml;
   }
 
   // If this roll is healing, render Dice Stuff's exact green healing card layout
@@ -2145,6 +2205,32 @@ export function buildDdbCustomChatCardHtml(parsedRoll, actor = null, options = {
       return getCardDispositionWrapper(actor, options.token, options.userId, healHtml);
     }
     return healHtml;
+  }
+
+  // If this roll is a supported buff/utility spell (e.g. Mage Armor) without attack/save/heal, render a Utility Buff card
+  const buffCfg = getSpellBuffConfig(options.matchingItem?.name || parsedRoll.actionName);
+  if (parsedRoll.rollType === "spell" && buffCfg && !hasSaveDamage && !options.damage) {
+    const spellTitle = escapeHtml(options.matchingItem?.name || parsedRoll.actionName || buffCfg.spellName);
+    const casterLabel = escapeHtml(actor?.name || parsedRoll.characterName || "");
+    const rawDesc = options.matchingItem?.system?.description?.value || quirk?.summary || "";
+    const buffCardHtml = `
+      <div style="font-family: inherit; color: #333;">
+        <div style="display: flex; align-items: baseline; justify-content: space-between; border-bottom: 2px solid #343a40; padding-bottom: 3px; margin-bottom: 6px;">
+          <span style="font-size: 1.05em; font-weight: bold; color: #2b3a4a;">${spellTitle}</span>
+          <span style="font-size: 0.8em; color: #777;">${casterLabel}</span>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 6px;">
+          <span style="background: rgba(108, 117, 125, 0.15); border: 1px solid rgba(108, 117, 125, 0.4); border-radius: 3px; padding: 1px 5px; font-size: 0.75em; font-weight: 600; color: #495057;">Spell</span>
+          <span style="background: rgba(108, 117, 125, 0.15); border: 1px solid rgba(108, 117, 125, 0.4); border-radius: 3px; padding: 1px 5px; font-size: 0.75em; font-weight: 600; color: #495057;">DDB</span>
+        </div>
+        ${rawDesc ? `<div style="background: rgba(75, 93, 136, 0.08); border: 1px solid rgba(75, 93, 136, 0.3); border-radius: 4px; padding: 8px 10px; margin-top: 4px; font-size: 0.9em; line-height: 1.4; color: #2b3a4a;">${rawDesc}</div>` : ""}
+        ${buildSpellBuffButtonHtml(buffCfg.spellName, { casterActorId: actor?.id || "", itemId: options.matchingItem?.id || "" })}
+      </div>
+    `;
+    if (typeof getCardDispositionWrapper === "function") {
+      return getCardDispositionWrapper(actor, options.token, options.userId, buffCardHtml);
+    }
+    return buffCardHtml;
   }
 
   const actorName = escapeHtml(actor?.name || parsedRoll.characterName);
@@ -2934,8 +3020,9 @@ export async function postDdbRollToFoundry(parsedRoll) {
       const synthesized = buildSpellConfigFromItem(matchingItem, actor);
       const matchesType =
         ((parsedRoll.rollType === "attack" || parsedRoll.rollType === "spell") && synthesized.resolutionMethod === "attack")
-        || (parsedRoll.rollType === "damage" && synthesized.resolutionMethod === "save")
-        || (parsedRoll.rollType === "heal" && ["heal", "temp_hp", "max_hp"].includes(synthesized.resolutionMethod));
+        || ((parsedRoll.rollType === "damage" || (parsedRoll.rollType === "spell" && Boolean(parsedRoll.pairedDamage))) && synthesized.resolutionMethod === "save")
+        || (parsedRoll.rollType === "heal" && ["heal", "temp_hp", "max_hp"].includes(synthesized.resolutionMethod))
+        || (parsedRoll.rollType === "spell" && synthesized.resolutionMethod === "other" && Boolean(getSpellBuffConfig(matchingItem?.name || parsedRoll.actionName)));
       if (matchesType) {
         matchedSheetSpell = synthesized;
         matchedConfig = synthesized;
@@ -3189,10 +3276,12 @@ export async function postDdbRollToFoundry(parsedRoll) {
     }
   }
 
-  let saveInfo = parsedRoll.rollType === "damage"
+  const isSaveDamageRoll = parsedRoll.rollType === "damage"
+    || (parsedRoll.rollType === "spell" && Boolean(parsedRoll.pairedDamage || damageData));
+  let saveInfo = isSaveDamageRoll
     ? resolveSpellSaveInfo(matchingItem, actor, parsedRoll.actionName)
     : null;
-  if (parsedRoll.rollType === "damage" && (parsedRoll.saveDC || parsedRoll.saveAbility)) {
+  if (isSaveDamageRoll && (parsedRoll.saveDC || parsedRoll.saveAbility)) {
     saveInfo = {
       isSaveSpell: true,
       saveAbility: parsedRoll.saveAbility || saveInfo?.saveAbility || "dex",
@@ -3223,6 +3312,18 @@ export async function postDdbRollToFoundry(parsedRoll) {
   if (hasRecentMatchingChatMessage(parsedRoll, actor, dedupeKeys)) {
     recordDdbDiagnosticRoll(parsedRoll, "deduped");
     return null;
+  }
+
+  const fallbackBuffCfg = parsedRoll.rollType === "spell"
+    ? getSpellBuffConfig(matchingItem?.name || parsedRoll.actionName)
+    : null;
+  if (actor && fallbackBuffCfg?.autoApplyOnCast) {
+    const buffOpts = { casterActorId: actor.id };
+    if (actor.isOwner || game.user?.isGM) {
+      await applySpellBuffOnActor(actor, fallbackBuffCfg, buffOpts);
+    } else if (activeSocket) {
+      await activeSocket.executeAsGM("applySpellBuff", fallbackBuffCfg.key, actor.id, game.user?.id, { mode: "apply", ...buffOpts });
+    }
   }
 
   await ChatMessage.create({

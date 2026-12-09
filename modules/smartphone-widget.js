@@ -2055,11 +2055,54 @@ function syncPhoneDiceCountsFromFormula() {
   _diceTrayCounts = next;
 }
 
+function syncPhoneDiceTrayButtonsDom(flyout) {
+  if (!flyout) return;
+  flyout.querySelectorAll("[data-dt-die]").forEach((btn) => {
+    const die = btn.getAttribute("data-dt-die");
+    const count = Number(_diceTrayCounts[die] || 0);
+    btn.classList.toggle("has-count", count > 0);
+    let badge = btn.querySelector(".cd-phone-dt-badge");
+    if (count > 0) {
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "cd-phone-dt-badge";
+        btn.appendChild(badge);
+      }
+      badge.textContent = String(count);
+    } else if (badge) {
+      badge.remove();
+    }
+  });
+}
+
+function updatePhoneDiceTrayFlyoutDom(flyout) {
+  if (!flyout) return;
+  const parsed = parseFormulaStateFromChatText(_diceTrayFormula);
+
+  const formulaInput = flyout.querySelector(".cd-phone-dt-formula");
+  if (formulaInput && document.activeElement !== formulaInput) {
+    formulaInput.value = _diceTrayFormula;
+  }
+
+  const modInput = flyout.querySelector(".cd-phone-dt-mod");
+  if (modInput && document.activeElement !== modInput) {
+    modInput.value = parsed.modifier !== 0 ? String(parsed.modifier) : "";
+  }
+
+  const modeBtn = flyout.querySelector("[data-dt-mode]");
+  if (modeBtn) {
+    modeBtn.textContent = _diceTrayMode === "adv" ? "ADV" : (_diceTrayMode === "dis" ? "DIS" : "NORM");
+    modeBtn.classList.toggle("is-adv", _diceTrayMode === "adv");
+    modeBtn.classList.toggle("is-dis", _diceTrayMode === "dis");
+  }
+
+  syncPhoneDiceTrayButtonsDom(flyout);
+}
+
 function refreshPhoneDiceTrayDom(root) {
   const device = root?.querySelector?.(".cd-phone-device");
   if (!device) return;
   const existing = device.querySelector(".cd-phone-dice-flyout");
-  if (existing) existing.remove();
 
   const navBtn = device.querySelector('[data-nav="dice-tray"]');
   if (navBtn) {
@@ -2067,7 +2110,15 @@ function refreshPhoneDiceTrayDom(root) {
     navBtn.setAttribute("aria-expanded", _diceTrayOpen ? "true" : "false");
   }
 
-  if (!_diceTrayOpen) return;
+  if (!_diceTrayOpen) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  if (existing) {
+    updatePhoneDiceTrayFlyoutDom(existing);
+    return;
+  }
 
   const navbar = device.querySelector(".cd-phone-navbar");
   const wrapper = document.createElement("div");
@@ -2145,6 +2196,7 @@ async function executePhoneDiceTrayRoll(root) {
   const formula = _diceTrayFormula.trim();
   if (!formula) return;
 
+  _diceTrayOpen = false;
   resetPhoneDiceTrayState();
   refreshPhoneDiceTrayDom(root);
 
@@ -2174,22 +2226,7 @@ function bindPhoneDiceTrayEvents(root) {
     if (modInput && document.activeElement !== modInput) {
       modInput.value = parsed.modifier !== 0 ? String(parsed.modifier) : "";
     }
-    flyout.querySelectorAll("[data-dt-die]").forEach((btn) => {
-      const die = btn.getAttribute("data-dt-die");
-      const count = Number(_diceTrayCounts[die] || 0);
-      btn.classList.toggle("has-count", count > 0);
-      let badge = btn.querySelector(".cd-phone-dt-badge");
-      if (count > 0) {
-        if (!badge) {
-          badge = document.createElement("span");
-          badge.className = "cd-phone-dt-badge";
-          btn.appendChild(badge);
-        }
-        badge.textContent = String(count);
-      } else if (badge) {
-        badge.remove();
-      }
-    });
+    syncPhoneDiceTrayButtonsDom(flyout);
   });
 
   formulaInput?.addEventListener("keydown", (ev) => {

@@ -170,6 +170,170 @@ else pack.render(true, { focus: true });`
 // or standalone by selecting one or more tokens on the canvas.
 const targetElevation = 0;
 await game.modules.get("${MODULE_ID}")?.api?.setRegionElevation?.(typeof event !== "undefined" ? event : undefined, targetElevation);`
+  },
+  {
+    name: "Spell Mule",
+    type: "script",
+    img: "icons/magic/light/explosion-star-blue.webp",
+    command: `const actor = canvas.tokens.controlled[0]?.actor ?? game.user.character;
+if (!actor) {
+  return ui.notifications.warn("Select a token or assign a character first.");
+}
+
+const itemPacks = game.packs.filter(p => p.documentName === "Item");
+if (!itemPacks.length) {
+  return ui.notifications.error("No Item compendiums found.");
+}
+
+ui.notifications.info(\`Scanning \${itemPacks.length} Item compendiums for spells...\`);
+
+const getSpellMeta = (name, system) => {
+  const rawName = String(name || "").trim();
+  const baseName = rawName.replace(/\s*\((legacy|2014|2024)\)\s*$/i, "").toLowerCase();
+  const hasLegacyTag = /\((legacy|2014)\)/i.test(rawName);
+  const rawRules = String(system?.source?.rules || "").trim();
+  const rules = rawRules === "2014" || hasLegacyTag ? "2014" : "2024";
+  const finalName = rules === "2014" && !/\(legacy\)/i.test(rawName) ? \`\${rawName} (Legacy)\` : rawName;
+  return { rawName, finalName, rules, key: \`\${baseName}::\${rules}\` };
+};
+
+const seenKeys = new Set();
+const seenDisplayNames = new Set();
+const duplicateIds = [];
+const existingUpdates = [];
+
+for (const i of actor.items) {
+  if (i.type !== "spell") continue;
+  const { rawName, finalName, key } = getSpellMeta(i.name, i.system);
+  const displayKey = finalName.toLowerCase();
+
+  if (seenKeys.has(key) || seenDisplayNames.has(displayKey)) {
+    duplicateIds.push(i.id);
+    continue;
+  }
+
+  seenKeys.add(key);
+  seenDisplayNames.add(displayKey);
+
+  const needsPrepared = i.system?.prepared !== 2;
+  const needsRename = finalName !== rawName;
+  if (needsPrepared || needsRename) {
+    const upd = { _id: i.id };
+    if (needsPrepared) {
+      upd["system.prepared"] = 2;
+      upd["system.method"] = i.system?.method || "spell";
+      if (i.system?.preparation) {
+        upd["system.preparation.mode"] = "always";
+        upd["system.preparation.prepared"] = true;
+      }
+    }
+    if (needsRename) upd.name = finalName;
+    existingUpdates.push(upd);
+  }
+}
+
+if (duplicateIds.length > 0) {
+  try {
+    await actor.deleteEmbeddedDocuments("Item", duplicateIds);
+    console.log(\`Spell Mule | Removed \${duplicateIds.length} duplicate spell(s) from \${actor.name}.\`);
+  } catch (err) {
+    console.warn("Spell Mule | Failed removing duplicate spells:", err);
+  }
+}
+
+const toCreate = [];
+let packsWithSpells = 0;
+
+for (const pack of itemPacks) {
+  try {
+    const index = await pack.getIndex({ fields: ["type"] });
+    const hasSpells = index.some(e => e.type === "spell");
+    if (!hasSpells) continue;
+
+    packsWithSpells++;
+    const docs = await pack.getDocuments();
+    let packSpellCount = 0;
+    for (const doc of docs) {
+      if (doc.type !== "spell") continue;
+      packSpellCount++;
+      const { finalName, key } = getSpellMeta(doc.name, doc.system);
+      const displayKey = finalName.toLowerCase();
+      if (seenKeys.has(key) || seenDisplayNames.has(displayKey)) continue;
+      seenKeys.add(key);
+      seenDisplayNames.add(displayKey);
+
+      const data = doc.toObject();
+      delete data._id;
+      data.name = finalName;
+
+      // Bypass class prepared limits (supports dnd5e 3.x/4.x and 5.x)
+      data.system = data.system || {};
+      data.system.prepared = 2;
+      if (!data.system.method) data.system.method = "spell";
+      if (data.system.preparation && typeof data.system.preparation === "object") {
+        data.system.preparation.mode = "always";
+        data.system.preparation.prepared = true;
+      }
+
+      toCreate.push(data);
+    }
+    console.log(\`Spell Mule | \${pack.collection} ("\${pack.metadata.label}"): \${packSpellCount} spell(s)\`);
+  } catch (err) {
+    console.warn(\`Spell Mule | Failed reading pack \${pack.collection}:\`, err);
+  }
+}
+
+if (existingUpdates.length > 0) {
+  try {
+    await actor.updateEmbeddedDocuments("Item", existingUpdates);
+  } catch (err) {
+    console.warn("Spell Mule | Failed updating existing spells:", err);
+  }
+}
+
+// Ensure spell slots 1-9 are available regardless of class/level
+const slotUpdates = {};
+for (let lvl = 1; lvl <= 9; lvl++) {
+  const slotKey = \`spell\${lvl}\`;
+  const currentMax = actor.system?.spells?.[slotKey]?.max ?? 0;
+  if (currentMax < 10) {
+    slotUpdates[\`system.spells.\${slotKey}.override\`] = 10;
+    slotUpdates[\`system.spells.\${slotKey}.value\`] = 10;
+  }
+}
+if (Object.keys(slotUpdates).length > 0) {
+  await actor.update(slotUpdates);
+}
+
+if (!toCreate.length) {
+  return ui.notifications.info(\`\${actor.name} already has all spells across \${packsWithSpells} compendium(s).\`);
+}
+
+let addedCount = 0;
+let failedCount = 0;
+const BATCH_SIZE = 50;
+
+for (let i = 0; i < toCreate.length; i += BATCH_SIZE) {
+  const batch = toCreate.slice(i, i + BATCH_SIZE);
+  try {
+    const created = await actor.createEmbeddedDocuments("Item", batch);
+    addedCount += created.length;
+  } catch (batchErr) {
+    console.warn("Spell Mule | Batch failed, falling back to per-item creation:", batchErr);
+    for (const itemData of batch) {
+      try {
+        await actor.createEmbeddedDocuments("Item", [itemData]);
+        addedCount++;
+      } catch (itemErr) {
+        failedCount++;
+        console.warn(\`Spell Mule | Skipped "\${itemData.name}":\`, itemErr);
+      }
+    }
+  }
+}
+
+const failNote = failedCount > 0 ? \` (\${failedCount} skipped — see console)\` : "";
+ui.notifications.info(\`Added \${addedCount} spells from \${packsWithSpells} compendium(s) to \${actor.name}\${failNote}.\`);`
   }
 ];
 
@@ -248,7 +412,8 @@ export async function generateModuleMacros({ forceHotbar = false } = {}) {
       13: "Weapon/Spell List",
       14: "Edit Attacks/Spells",
       15: "Attack Roll Generator v14",
-      16: "Storage Inspector"
+      16: "Storage Inspector",
+      17: "Spell Mule"
     };
 
     const hotbarUpdates = {};

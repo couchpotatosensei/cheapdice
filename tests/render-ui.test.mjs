@@ -17,7 +17,8 @@ import {
   parseFormulaStateFromChatText,
   getTrayDiceCounts,
   resetTrayDiceCounts,
-  buildDiceTrayElement
+  buildDiceTrayElement,
+  renderDiceTrayCopycat
 } from '../modules/dice-tray-copycat.js';
 
 describe('UI Render Safety & Spell Parser Test Suite', () => {
@@ -1225,6 +1226,136 @@ describe('UI Render Safety & Spell Parser Test Suite', () => {
     assert.equal(testPattern.test("`.other, #chat { display: block !important; }`"), true);
     assert.equal(testPattern.test("`#chat.active { display: flex !important; }`"), false);
     assert.equal(testPattern.test("`.chat-popout #chat { display: flex !important; }`"), false);
+  });
+
+  it("renderDiceTrayCopycat keeps sidebar tray intact when popout renders and closes", () => {
+    class MockDomNode {
+      constructor(tag, id = "") {
+        this.tagName = tag.toUpperCase();
+        this.id = id;
+        this.className = "";
+        this.children = [];
+        this.parentNode = null;
+        this.dataset = {};
+        this.style = {};
+        this._innerHTML = "";
+        this.classList = {
+          contains: (cls) => this.className.split(/\s+/).includes(cls),
+          add: (cls) => {
+            if (!this.classList.contains(cls)) {
+              this.className = this.className ? `${this.className} ${cls}` : cls;
+            }
+          },
+          remove: (cls) => {
+            this.className = this.className.split(/\s+/).filter((c) => c && c !== cls).join(" ");
+          }
+        };
+      }
+      set innerHTML(val) {
+        this._innerHTML = val;
+        if (val.includes("gp-dt-mod-input")) {
+          const inp = new MockDomNode("input");
+          inp.className = "gp-dt-mod-input";
+          this.appendChild(inp);
+        }
+      }
+      get innerHTML() { return this._innerHTML; }
+      appendChild(child) {
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      }
+      insertBefore(newNode, refNode) {
+        newNode.parentNode = this;
+        const idx = this.children.indexOf(refNode);
+        if (idx === -1) this.children.push(newNode);
+        else this.children.splice(idx, 0, newNode);
+        return newNode;
+      }
+      get nextSibling() {
+        if (!this.parentNode) return null;
+        const idx = this.parentNode.children.indexOf(this);
+        return idx >= 0 && idx + 1 < this.parentNode.children.length ? this.parentNode.children[idx + 1] : null;
+      }
+      remove() {
+        if (!this.parentNode) return;
+        this.parentNode.children = this.parentNode.children.filter((c) => c !== this);
+        this.parentNode = null;
+      }
+      matches(selector) {
+        return selector.split(",").map((s) => s.trim()).some((part) => {
+          if (part.startsWith("#")) return this.id === part.slice(1);
+          if (part.startsWith(".")) return this.classList.contains(part.slice(1));
+          return this.tagName === part.toUpperCase();
+        });
+      }
+      querySelector(selector) {
+        return this.querySelectorAll(selector)[0] || null;
+      }
+      querySelectorAll(selector) {
+        const results = [];
+        for (const child of this.children) {
+          if (child.matches(selector)) results.push(child);
+          results.push(...child.querySelectorAll(selector));
+        }
+        return results;
+      }
+      closest(selector) {
+        let curr = this;
+        while (curr) {
+          if (curr.matches(selector)) return curr;
+          curr = curr.parentNode;
+        }
+        return null;
+      }
+      addEventListener() {}
+    }
+
+    const body = new MockDomNode("body");
+    const head = new MockDomNode("head");
+
+    const sidebarChat = new MockDomNode("section", "chat");
+    const sidebarForm = new MockDomNode("form", "chat-form");
+    sidebarChat.appendChild(sidebarForm);
+    body.appendChild(sidebarChat);
+
+    const popoutAppRoot = new MockDomNode("div");
+    popoutAppRoot.classList.add("chat-popout");
+    const popoutChat = new MockDomNode("section", "chat");
+    const popoutForm = new MockDomNode("form", "chat-form");
+    popoutChat.appendChild(popoutForm);
+    popoutAppRoot.appendChild(popoutChat);
+    body.appendChild(popoutAppRoot);
+
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      head,
+      createElement: (tag) => new MockDomNode(tag),
+      getElementById: (id) => (id === "gp-dice-tray-styles" ? head.querySelector("#gp-dice-tray-styles") : body.querySelector(`#${id}`)),
+      querySelector: (sel) => body.querySelector(sel),
+      querySelectorAll: (sel) => body.querySelectorAll(sel)
+    };
+
+    try {
+      // 1. Render sidebar chat
+      renderDiceTrayCopycat({ isPopout: false }, [sidebarChat]);
+      assert.equal(sidebarChat.querySelectorAll(".gp-dice-tray-copycat").length, 1);
+      assert.equal(sidebarChat.querySelector("#gp-dice-tray-copycat")?.id, "gp-dice-tray-copycat");
+
+      // 2. Render popout chat
+      renderDiceTrayCopycat({ isPopout: true }, [popoutAppRoot]);
+      assert.equal(popoutAppRoot.querySelectorAll(".gp-dice-tray-copycat").length, 1);
+      assert.equal(popoutAppRoot.querySelector("#gp-dice-tray-copycat-popout")?.id, "gp-dice-tray-copycat-popout");
+
+      // Sidebar tray must still exist
+      assert.equal(sidebarChat.querySelectorAll(".gp-dice-tray-copycat").length, 1);
+
+      // 3. Simulate closing popout
+      popoutAppRoot.remove();
+      assert.equal(sidebarChat.querySelectorAll(".gp-dice-tray-copycat").length, 1);
+    } finally {
+      globalThis.document = prevDoc;
+    }
   });
 
   it("Syntax check: all module entry points (main.js, src/*.js, modules/*.js) parse cleanly", () => {

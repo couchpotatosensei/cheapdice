@@ -324,6 +324,7 @@ export function parseFormulaStateFromChatText(text) {
 }
 
 let chatEditorView = null;
+const chatEditorViews = new Set();
 
 export function getChatEditorView() {
   return chatEditorView;
@@ -333,22 +334,50 @@ export function setChatEditorView(view) {
   chatEditorView = view;
 }
 
+function getChatContainerForTray(tray) {
+  if (!tray || typeof tray.closest !== "function") return null;
+  return tray.closest("#chat, .chat-popout, .app, .application");
+}
+
+function getChatEditorViewForTray(tray = null) {
+  const container = getChatContainerForTray(tray);
+  if (container) {
+    for (const view of chatEditorViews) {
+      if (view?.dom && view.dom.isConnected !== false && container.contains(view.dom)) {
+        return view;
+      }
+    }
+  }
+  if (chatEditorView && chatEditorView.dom?.isConnected !== false) {
+    return chatEditorView;
+  }
+  for (const view of chatEditorViews) {
+    if (view && view.dom?.isConnected !== false) return view;
+  }
+  return null;
+}
+
 /**
  * Resolves the chat input elements (the container and the actual editable element).
+ * @param {HTMLElement|null} [tray=null]
  * @returns {{ container: HTMLElement, editable: HTMLElement, isProseMirror: boolean } | null}
  */
-export function getChatInputElement() {
+export function getChatInputElement(tray = null) {
   if (typeof document === "undefined") return null;
 
+  const scope = getChatContainerForTray(tray) || document;
+
   // 1. ProseMirror Custom Element (Foundry v13+)
-  const pm = document.querySelector("#chat-message, prose-mirror");
+  const pm = scope.querySelector("#chat-message, prose-mirror") || document.querySelector("#chat-message, prose-mirror");
   if (pm) {
     const editable = pm.querySelector('[contenteditable="true"], .ProseMirror') || pm;
     return { container: pm, editable, isProseMirror: true };
   }
 
   // 2. Standard Textarea (Foundry v12 or legacy)
-  const textarea = document.querySelector("#chat-form textarea, #chat textarea, textarea[name='content']");
+  const textarea =
+    scope.querySelector("#chat-form textarea, #chat textarea, textarea[name='content']") ||
+    document.querySelector("#chat-form textarea, #chat textarea, textarea[name='content']");
   if (textarea) {
     return { container: textarea, editable: textarea, isProseMirror: false };
   }
@@ -371,12 +400,13 @@ export function getAllChatTextareas() {
  * Strips any HTML tags so operations always work with clean dice formulas.
  * @returns {string}
  */
-export function getChatTextareaValue() {
-  if (chatEditorView?.state?.doc) {
-    return (chatEditorView.state.doc.textContent || "").trim();
+export function getChatTextareaValue(tray = null) {
+  const activeView = getChatEditorViewForTray(tray);
+  if (activeView?.state?.doc) {
+    return (activeView.state.doc.textContent || "").trim();
   }
 
-  const resolved = getChatInputElement();
+  const resolved = getChatInputElement(tray);
   if (!resolved) return "";
 
   const { container, editable, isProseMirror } = resolved;
@@ -399,16 +429,17 @@ export function getChatTextareaValue() {
  * Writes text into the chat input cleanly and safely without corrupting ProseMirror DOM.
  * @param {string} newText
  */
-export function writeToChatTextarea(newText) {
+export function writeToChatTextarea(newText, tray = null) {
   // Strategy A: Native ProseMirror transaction if active view is captured
-  if (chatEditorView && chatEditorView.state) {
+  const activeView = getChatEditorViewForTray(tray);
+  if (activeView && activeView.state) {
     try {
       const parseString = foundry?.prosemirror?.dom?.parseString ?? globalThis.ProseMirror?.dom?.parseString;
       if (typeof parseString === "function") {
-        const doc = parseString(newText, chatEditorView.state.schema);
-        const tr = chatEditorView.state.tr.replaceWith(0, chatEditorView.state.doc.content.size, doc.content);
-        chatEditorView.dispatch(tr);
-        chatEditorView.focus();
+        const doc = parseString(newText, activeView.state.schema);
+        const tr = activeView.state.tr.replaceWith(0, activeView.state.doc.content.size, doc.content);
+        activeView.dispatch(tr);
+        activeView.focus();
         return;
       }
     } catch (err) {
@@ -416,7 +447,7 @@ export function writeToChatTextarea(newText) {
     }
   }
 
-  const resolved = getChatInputElement();
+  const resolved = getChatInputElement(tray);
   if (!resolved) {
     console.warn(`${MODULE_ID} | Dice Tray: No chat input found.`);
     return;
@@ -498,43 +529,49 @@ export function resetTrayDiceCounts() {
 export function updateTrayUI(skipModSync = false) {
   if (typeof document === "undefined") return;
 
-  const tray = document.querySelector("#gp-dice-tray-copycat");
-  if (!tray) return;
+  const trays = document.querySelectorAll(".gp-dice-tray-copycat, #gp-dice-tray-copycat");
+  if (!trays.length) return;
 
-  // Update mode cycle button
-  const modeBtn = tray.querySelector(".gp-dt-mode-cycle-btn");
-  if (modeBtn) {
-    const labels = { norm: "NORM", adv: "ADV", dis: "DIS" };
-    modeBtn.textContent = labels[activeMode] || "NORM";
-    modeBtn.classList.remove("mode-adv", "mode-dis");
-    if (activeMode === "adv") modeBtn.classList.add("mode-adv");
-    else if (activeMode === "dis") modeBtn.classList.add("mode-dis");
-  }
+  const seen = new Set();
+  for (const tray of trays) {
+    if (seen.has(tray)) continue;
+    seen.add(tray);
 
-  // Update modifier input
-  const modInput = tray.querySelector(".gp-dt-mod-input");
-  if (!skipModSync && modInput && document.activeElement !== modInput) {
-    const current = getChatTextareaValue();
-    const parsed = parseFormulaStateFromChatText(current);
-    modInput.value = parsed.modifier !== 0 ? parsed.modifier : "";
-  }
-
-  // Update red circle badges on dice buttons (based strictly on tray's local counts)
-  tray.querySelectorAll(".gp-dt-die-btn").forEach((btn) => {
-    const die = btn.dataset.die;
-    const count = trayDiceCounts[die] || 0;
-    let badge = btn.querySelector(".gp-dt-badge");
-    if (count > 0) {
-      if (!badge) {
-        badge = document.createElement("span");
-        badge.className = "gp-dt-badge";
-        btn.appendChild(badge);
-      }
-      badge.textContent = count;
-    } else if (badge) {
-      badge.remove();
+    // Update mode cycle button
+    const modeBtn = tray.querySelector(".gp-dt-mode-cycle-btn");
+    if (modeBtn) {
+      const labels = { norm: "NORM", adv: "ADV", dis: "DIS" };
+      modeBtn.textContent = labels[activeMode] || "NORM";
+      modeBtn.classList.remove("mode-adv", "mode-dis");
+      if (activeMode === "adv") modeBtn.classList.add("mode-adv");
+      else if (activeMode === "dis") modeBtn.classList.add("mode-dis");
     }
-  });
+
+    // Update modifier input
+    const modInput = tray.querySelector(".gp-dt-mod-input");
+    if (!skipModSync && modInput && document.activeElement !== modInput) {
+      const current = getChatTextareaValue(tray);
+      const parsed = parseFormulaStateFromChatText(current);
+      modInput.value = parsed.modifier !== 0 ? parsed.modifier : "";
+    }
+
+    // Update red circle badges on dice buttons (based strictly on tray's local counts)
+    tray.querySelectorAll(".gp-dt-die-btn").forEach((btn) => {
+      const die = btn.dataset.die;
+      const count = trayDiceCounts[die] || 0;
+      let badge = btn.querySelector(".gp-dt-badge");
+      if (count > 0) {
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "gp-dt-badge";
+          btn.appendChild(badge);
+        }
+        badge.textContent = count;
+      } else if (badge) {
+        badge.remove();
+      }
+    });
+  }
 }
 
 /**
@@ -567,7 +604,8 @@ function injectTrayStyles() {
       flex: 0 0 auto !important;
       margin: 0 !important;
     }
-    #gp-dice-tray-copycat {
+    #gp-dice-tray-copycat,
+    .gp-dice-tray-copycat {
       display: flex !important;
       flex-direction: column !important;
       gap: 3px !important;
@@ -803,6 +841,7 @@ function injectTrayStyles() {
 export function buildDiceTrayElement() {
   const tray = document.createElement("div");
   tray.id = "gp-dice-tray-copycat";
+  tray.className = "gp-dice-tray-copycat";
 
   // Row 1: Dice buttons (grid of 7)
   const diceRow = document.createElement("div");
@@ -849,19 +888,19 @@ export function buildDiceTrayElement() {
   modInput.addEventListener("input", (e) => {
     const val = parseInt(e.target.value, 10);
     const newMod = isNaN(val) ? 0 : val;
-    const current = getChatTextareaValue();
+    const current = getChatTextareaValue(tray);
     const updated = updateFlatModifierInChatText(current, newMod);
-    writeToChatTextarea(updated);
+    writeToChatTextarea(updated, tray);
     if (typeof Hooks !== "undefined") Hooks.callAll("gpDiceFormulaSync");
   });
   modInput.addEventListener("wheel", (e) => {
     e.preventDefault();
     const delta = e.deltaY < 0 ? 1 : -1;
-    const current = getChatTextareaValue();
+    const current = getChatTextareaValue(tray);
     const parsed = parseFormulaStateFromChatText(current);
     const newMod = parsed.modifier + delta;
     const updated = updateFlatModifierInChatText(current, newMod);
-    writeToChatTextarea(updated);
+    writeToChatTextarea(updated, tray);
     modInput.value = newMod !== 0 ? newMod : "";
     if (typeof Hooks !== "undefined") Hooks.callAll("gpDiceFormulaSync");
   });
@@ -905,9 +944,9 @@ export function buildDiceTrayElement() {
     if (btn.dataset.die) {
       const die = btn.dataset.die;
       trayDiceCounts[die] = (trayDiceCounts[die] || 0) + 1;
-      const current = getChatTextareaValue();
+      const current = getChatTextareaValue(tray);
       const updated = appendDieToChatText(current, die, activeMode);
-      writeToChatTextarea(updated);
+      writeToChatTextarea(updated, tray);
       updateTrayUI();
       return;
     }
@@ -915,10 +954,10 @@ export function buildDiceTrayElement() {
     // 2. Mode Click: Cycle NORM -> ADV -> DIS
     if (btn.classList.contains("gp-dt-mode-cycle-btn")) {
       const newMode = cycleTrayMode();
-      const current = getChatTextareaValue();
+      const current = getChatTextareaValue(tray);
       if (current) {
         const swapped = swapD20ModeInText(current, newMode);
-        writeToChatTextarea(swapped);
+        writeToChatTextarea(swapped, tray);
       }
       updateTrayUI();
       return;
@@ -926,11 +965,11 @@ export function buildDiceTrayElement() {
 
     // 5. Roll Click: Send formula into chat
     if (btn.classList.contains("gp-dt-roll-btn")) {
-      const formula = getChatTextareaValue();
+      const formula = getChatTextareaValue(tray);
       if (!formula || !formula.trim()) return;
 
       resetTrayDiceCounts();
-      writeToChatTextarea("");
+      writeToChatTextarea("", tray);
       activeMode = "norm";
       const rolledModInput = tray.querySelector(".gp-dt-mod-input");
       if (rolledModInput) rolledModInput.value = "";
@@ -951,7 +990,7 @@ export function buildDiceTrayElement() {
     // 4. Clear Click: Empty chat box
     if (btn.classList.contains("gp-dt-clear-btn")) {
       resetTrayDiceCounts();
-      writeToChatTextarea("");
+      writeToChatTextarea("", tray);
       updateTrayUI();
 
       if (typeof Hooks !== "undefined") {
@@ -974,9 +1013,9 @@ export function buildDiceTrayElement() {
       if ((trayDiceCounts[die] || 0) > 0) {
         trayDiceCounts[die] -= 1;
       }
-      const current = getChatTextareaValue();
+      const current = getChatTextareaValue(tray);
       const updated = removeDieFromChatText(current, die);
-      writeToChatTextarea(updated);
+      writeToChatTextarea(updated, tray);
       updateTrayUI();
     }
   });
@@ -995,15 +1034,17 @@ export function renderDiceTrayCopycat(app, html) {
 
   injectTrayStyles();
 
-  // Deduplicate
-  if (typeof document !== "undefined") {
-    document.querySelectorAll("#gp-dice-tray-copycat").forEach((el) => el.remove());
-    document.querySelectorAll(".gp-dice-tray-toggle-btn").forEach((el) => el.remove());
-  }
+  // Deduplicate only within this ChatLog instance so popout rendering does not remove the sidebar tray
+  root.querySelectorAll("#gp-dice-tray-copycat, #gp-dice-tray-copycat-popout, .gp-dice-tray-copycat").forEach((el) => el.remove());
+  root.querySelectorAll(".gp-dice-tray-toggle-btn").forEach((el) => el.remove());
 
-  // Mount directly below #chat-form (as a direct child of #chat)
+  // Mount directly below #chat-form
   const chatForm = root.querySelector("#chat-form") || document.querySelector("#chat-form");
   const tray = buildDiceTrayElement();
+  const isPopout = Boolean(app?.isPopout || root.classList?.contains("chat-popout") || root.closest?.(".chat-popout"));
+  if (isPopout) {
+    tray.id = "gp-dice-tray-copycat-popout";
+  }
 
   if (chatForm && chatForm.parentNode) {
     if (chatForm.nextSibling) {
@@ -1029,11 +1070,13 @@ export function initDiceTrayCopycat() {
       if (PluginClass) {
         plugins.gpDiceTray = new PluginClass({
           view(view) {
-            if (view.dom?.closest("#chat-message, #chat, #chat-notifications, .chat-input")) {
+            if (view.dom?.closest("#chat-message, #chat, #chat-notifications, .chat-input, .chat-popout")) {
+              chatEditorViews.add(view);
               setChatEditorView(view);
             }
             return {
               destroy() {
+                chatEditorViews.delete(view);
                 if (getChatEditorView() === view) setChatEditorView(null);
               }
             };
@@ -1052,9 +1095,11 @@ export function initDiceTrayCopycat() {
           if (PluginClass) {
             event.plugins.gpDiceTray = new PluginClass({
               view(view) {
+                chatEditorViews.add(view);
                 setChatEditorView(view);
                 return {
                   destroy() {
+                    chatEditorViews.delete(view);
                     if (getChatEditorView() === view) setChatEditorView(null);
                   }
                 };
@@ -1074,8 +1119,11 @@ export function initDiceTrayCopycat() {
   // Reset tray badges and modifier when reset is triggered from flyout or chat
   Hooks.on("gpDiceResetAll", () => {
     resetTrayDiceCounts();
-    const trayModInput = typeof document !== "undefined" ? document.querySelector("#gp-dice-tray-copycat .gp-dt-mod-input") : null;
-    if (trayModInput) trayModInput.value = "";
+    if (typeof document !== "undefined") {
+      document.querySelectorAll(".gp-dice-tray-copycat .gp-dt-mod-input, #gp-dice-tray-copycat .gp-dt-mod-input").forEach((input) => {
+        input.value = "";
+      });
+    }
     updateTrayUI(true);
   });
 

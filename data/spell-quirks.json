@@ -1,32 +1,1486 @@
 {
-  "scorching ray": {
-    "isMultiAttack": true,
-    "attackCount": 3,
-    "upcastAttacks": 1,
-    "upcastMode": "extra_projectiles",
-    "projectileLabel": "Ray",
-    "ddbDicePerUnit": 2,
-    "executionMode": "custom",
-    "aliases": ["Scorching Ray (2024)", "Scorching Ray - Ray"]
+  "abi-dalzim's horrid wilting": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
   },
-  "jim's magic missile": {
-    "isMultiAttack": true,
-    "attackCount": 3,
-    "upcastAttacks": 1,
-    "upcastMode": "extra_projectiles",
-    "projectileLabel": "Missile",
-    "ddbDicePerUnit": 2,
-    "executionMode": "custom"
+  "absorb elements": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
   },
-  "steel wind strike": {
-    "isMultiAttack": true,
-    "attackCount": 5,
+  "acid splash": {
+    "isMultiAttack": false,
+    "attackCount": 1,
     "upcastAttacks": 0,
-    "upcastMode": "none",
-    "projectileLabel": "Strike",
+    "cantripAttackScaling": false,
+    "isCantripScale": true,
+    "projectileCount": 3,
+    "upcastProjectiles": 1,
+    "flatPerLevel": 0,
+    "stepLevels": 1,
+    "autoHit": false,
+    "executionMode": "custom",
+    "chaosJump": false,
+    "secondaryTargets": 0,
+    "upcastTargets": 0,
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "acid splash (legacy)": {
+    "isMultiAttack": false,
+    "attackCount": 1,
+    "upcastAttacks": 0,
+    "cantripAttackScaling": false,
+    "isCantripScale": true,
+    "projectileCount": 3,
+    "upcastProjectiles": 1,
+    "flatPerLevel": 0,
+    "stepLevels": 1,
+    "autoHit": false,
+    "executionMode": "custom",
+    "chaosJump": false,
+    "secondaryTargets": 0,
+    "upcastTargets": 0,
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "aganazzar's scorcher": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "aid": {
+    "category": "heal",
+    "tags": [
+      "heal",
+      "buff"
+    ],
+    "upcastMode": "flat_bonus",
+    "flatPerLevel": 5,
+    "effectSummary": "+5 max HP and current HP (+5 per slot above 2nd)"
+  },
+  "air bubble": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "alarm": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "alter self": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "alustriel's mooncloak": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "animal friendship": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "animal messenger": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ],
+    "upcastMode": "duration"
+  },
+  "animal shapes": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "animate dead": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "animate objects": {
+    "category": "damage",
+    "tags": [
+      "damage",
+      "summon"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "antagonize": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "antilife shell": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "antimagic field": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "antipathy/sympathy": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "frightened",
+      "charmed"
+    ]
+  },
+  "apotheosis": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "arcane eye": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "arcane gate": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "arcane lock": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "arcane pulse": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "arcane vigor": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "armor of agathys": {
+    "category": "temphp",
+    "tags": [
+      "damage",
+      "temphp"
+    ],
+    "upcastMode": "flat_bonus",
+    "flatPerLevel": 5,
+    "effectSummary": "5 temp HP and 5 cold retaliation damage (+5 per slot above 1st)"
+  },
+  "arms of hadar": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "ashardalon's stride": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "astral projection": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "unconscious"
+    ]
+  },
+  "augury": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "aura of evasion": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "aura of life": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "aura of purity": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "aura of vitality": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "awaken": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "azure strike": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "azure sweep": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "backlash": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "bane": {
+    "category": "debuff",
+    "tags": [
+      "save",
+      "debuff"
+    ],
+    "upcastMode": "extra_targets",
+    "upcastTargets": 1,
+    "effectSummary": "-1d4 to attack rolls and saving throws"
+  },
+  "banishing smite": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "incapacitated"
+    ]
+  },
+  "banishment": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "incapacitated"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "barkskin": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "battle familiar": {
+    "category": "temphp",
+    "tags": [
+      "temphp",
+      "summon"
+    ]
+  },
+  "beacon of hope": {
+    "category": "heal",
+    "tags": [
+      "heal",
+      "buff"
+    ]
+  },
+  "beast bond": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "beast sense": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "befuddlement": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "bestow curse": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ],
+    "upcastMode": "duration",
+    "durationScaling": {
+      "4": "10 minutes",
+      "5": "8 hours (no concentration)",
+      "7": "24 hours (no concentration)",
+      "9": "Until dispelled (no concentration)"
+    }
+  },
+  "bigby's hand": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "grappled"
+    ]
+  },
+  "blade barrier": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "blade of disaster": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "blade ward": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "bless": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ],
+    "upcastMode": "extra_targets",
+    "upcastTargets": 1,
+    "effectSummary": "+1d4 to attack rolls and saving throws"
+  },
+  "blight": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "blinding smite": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "blindness/deafness": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control",
+      "debuff"
+    ],
+    "conditions": [
+      "blinded",
+      "deafened"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "blink": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "blistering scales": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "blur": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "bones of the earth": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "bonestorm": {
+    "category": "heal",
+    "tags": [
+      "save",
+      "damage",
+      "heal"
+    ]
+  },
+  "booming blade": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "borrowed knowledge": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "branding smite": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "breath of eons": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "burning hands": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "cacophonic shield": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "deafened"
+    ]
+  },
+  "call lightning": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "calm emotions": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "catapult": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "catnap": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "unconscious"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "cause fear": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "frightened"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "ceremony": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "chain lightning": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_targets",
+    "secondaryTargets": 3,
+    "upcastTargets": 1
+  },
+  "chains of ice": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "chaos bolt": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "chaosJump": true,
+    "bounceOnDoubles": true,
+    "upcastMode": "extra_dice",
     "executionMode": "custom"
+  },
+  "chaos nova": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "stunned"
+    ]
+  },
+  "charm monster": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "charm person": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "chill touch": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "chromatic orb": {
+    "isMultiAttack": false,
+    "attackCount": 1,
+    "upcastAttacks": 0,
+    "cantripAttackScaling": false,
+    "isCantripScale": false,
+    "projectileCount": 3,
+    "upcastProjectiles": 1,
+    "upcastMode": "extra_dice",
+    "flatPerLevel": 0,
+    "stepLevels": 1,
+    "autoHit": false,
+    "executionMode": "custom",
+    "chaosJump": false,
+    "damageTypeChoices": [
+      "acid",
+      "cold",
+      "fire",
+      "lightning",
+      "poison",
+      "thunder"
+    ],
+    "secondaryTargets": 0,
+    "upcastTargets": 0,
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "circle of death": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "circle of power": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "clairvoyance": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "clone": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "cloud of daggers": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "cloudkill": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "collapsing star": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "color spray": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "combustion": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "command": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "commune": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "commune with nature": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "compelled duel": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "comprehend languages": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "compulsion": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "cone of cold": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "confusion": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "conjure animals": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "conjure barrage": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "conjure celestial": {
+    "category": "heal",
+    "tags": [
+      "save",
+      "damage",
+      "heal"
+    ]
+  },
+  "conjure constructs": {
+    "category": "temphp",
+    "tags": [
+      "save",
+      "damage",
+      "temphp"
+    ]
+  },
+  "conjure elemental": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "conjure fey": {
+    "category": "damage",
+    "tags": [
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "frightened"
+    ]
+  },
+  "conjure minor elementals": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "conjure volley": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "conjure woodland beings": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "consecration": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "consume soul": {
+    "category": "temphp",
+    "tags": [
+      "save",
+      "damage",
+      "temphp"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "contact other plane": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "contagion": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ],
+    "conditions": [
+      "poisoned"
+    ]
+  },
+  "contingency": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "continual flame": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "control flames": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "control water": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "control weather": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "control winds": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "cordon of arrows": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "counterspell": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ],
+    "effectSummary": "Interrupts spellcasting (2014: auto <= slot, check DC 10+lvl; 2024: CON save)"
+  },
+  "create bonfire": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "create food and water": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "create homunculus": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "create magen": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "create or destroy water": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "create spelljamming helm": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "create undead": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "creation": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "crown of madness": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "crown of stars": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "crusader's mantle": {
+    "category": "damage",
+    "tags": [
+      "damage",
+      "buff"
+    ]
+  },
+  "cure wounds": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "curse of agony": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "dancing lights": {
+    "isMultiAttack": false,
+    "attackCount": 1,
+    "upcastAttacks": 0,
+    "cantripAttackScaling": false,
+    "isCantripScale": false,
+    "projectileCount": 3,
+    "upcastProjectiles": 1,
+    "flatPerLevel": 0,
+    "stepLevels": 1,
+    "autoHit": false,
+    "executionMode": "custom",
+    "chaosJump": false,
+    "secondaryTargets": 0,
+    "upcastTargets": 0,
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "dancing lights (legacy)": {
+    "isMultiAttack": false,
+    "attackCount": 1,
+    "upcastAttacks": 0,
+    "cantripAttackScaling": false,
+    "isCantripScale": false,
+    "projectileCount": 3,
+    "upcastProjectiles": 1,
+    "flatPerLevel": 0,
+    "stepLevels": 1,
+    "autoHit": false,
+    "executionMode": "custom",
+    "chaosJump": false,
+    "secondaryTargets": 0,
+    "upcastTargets": 0,
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "danse macabre": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "dark star": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "deafened"
+    ]
+  },
+  "darkness": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "darkvision": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "dawn": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "daylight": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "death and decay": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "death armor": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "death grip": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "death ward": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "delayed blast fireball": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "demiplane": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "demon spikes": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "deryan's helpful homunculi": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "destructive wave": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "detect evil and good": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "detect magic": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "detect poison and disease": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "detect thoughts": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "detonate": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "dimension door": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "dirge": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "disguise self": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "disintegrate": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "dispel evil and good": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "dispel magic": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ],
+    "effectSummary": "Ends spells <= slot level; ability check DC 10 + spell level for higher"
+  },
+  "disruptive tune": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "dissonant whispers": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "distort value": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "distorted distance": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "divination": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "divine favor": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "divine shield": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "divine smite": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "divine word": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "blinded",
+      "deafened",
+      "stunned"
+    ]
+  },
+  "dominate beast": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "dominate monster": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "dominate person": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "doomtide": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "draconic transformation": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "dragon's breath": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "drawmij's instant summons": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "dream": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "dream breath": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "dream flight": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "dream of the blue veil": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "unconscious"
+    ]
+  },
+  "druid grove": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "druidcraft": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "dueling ground": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "unconscious"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "dust devil": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "earth tremor": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "earthbind": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "earthquake": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "ebon might": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
   },
   "eldritch blast": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
     "isMultiAttack": true,
     "attackCount": 1,
     "cantripAttackScaling": true,
@@ -36,8 +1490,1497 @@
     "ddbDicePerUnit": 1,
     "executionMode": "custom"
   },
-  "magic missile": {
+  "elemental bane": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "elemental weapon": {
+    "category": "damage",
+    "tags": [
+      "damage",
+      "buff"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "elementalism": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "elminster's effulgent spheres": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "elminster's elusion": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "emberstorm": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "emerald blossom": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "encode thoughts": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "enemies abound": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "enervation": {
+    "category": "heal",
+    "tags": [
+      "save",
+      "damage",
+      "heal"
+    ]
+  },
+  "enhance ability": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "enlarge/reduce": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "ensnaring strike": {
+    "category": "utility",
+    "resolutionMethod": "other",
+    "tags": [
+      "utility",
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "entangle": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "enthrall": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "entrancing mirrors": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "stunned"
+    ]
+  },
+  "entropic embrace": {
+    "category": "heal",
+    "tags": [
+      "damage",
+      "heal"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "erupting earth": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "eruption": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "etherealness": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "evard's black tentacles": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "expeditious retreat": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "explosive trap": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "eye beam": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "eyebite": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "frightened",
+      "unconscious"
+    ]
+  },
+  "fabricate": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "faerie fire": {
+    "category": "debuff",
+    "tags": [
+      "save",
+      "debuff"
+    ],
+    "effectSummary": "Outlines targets; attacks against them have advantage"
+  },
+  "false life": {
+    "category": "temphp",
+    "tags": [
+      "temphp"
+    ],
+    "upcastMode": "flat_bonus",
+    "flatPerLevel": 5
+  },
+  "far step": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "fast friends": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "fear": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "frightened"
+    ]
+  },
+  "feather fall": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "feeblemind": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "feign death": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "blinded",
+      "incapacitated"
+    ]
+  },
+  "fel rush": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "feral prowl": {
+    "category": "debuff",
+    "tags": [
+      "debuff"
+    ],
+    "conditions": [
+      "invisible"
+    ]
+  },
+  "festering blast": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ],
+    "conditions": [
+      "poisoned"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "fiery brand": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "find familiar": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "find greater steed": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "find steed": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "find the path": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "find traps": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "finger of death": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "summon"
+    ]
+  },
+  "fire bolt": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "fire shield": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "fire storm": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "fireball": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "fizban's platinum shield": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "flame arrows": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "flame blade": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "flame strike": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "flaming sphere": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "flesh to stone": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "petrified",
+      "restrained"
+    ]
+  },
+  "flock of familiars": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "flurry": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "fly": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ],
+    "upcastMode": "extra_targets",
+    "upcastTargets": 1
+  },
+  "fog cloud": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "forbiddance": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "forcecage": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "foresight": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "fortune's favor": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "fount of moonlight": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "fractured awareness": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "freedom of movement": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "freezing trap": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "friends": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "frost fingers": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "frost nova": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "frostbite": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "frostscythe": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "galder's speedy courier": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "galder's tower": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "gaseous form": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "gate": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "gate seal": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "geas": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ],
+    "upcastMode": "duration"
+  },
+  "gentle repose": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "giant insect": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "gift of alacrity": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "gift of gab": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "glibness": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "globe of invulnerability": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "glyph of warding": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "goodberry": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "grasping vine": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "grappled"
+    ]
+  },
+  "grave ground": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "gravity fissure": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "gravity sinkhole": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "grease": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "greater invisibility": {
+    "category": "debuff",
+    "tags": [
+      "debuff",
+      "buff"
+    ],
+    "conditions": [
+      "invisible"
+    ]
+  },
+  "greater restoration": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "green-flame blade": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "guardian of faith": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "guardian of nature": {
+    "category": "temphp",
+    "tags": [
+      "damage",
+      "temphp"
+    ]
+  },
+  "guards and wards": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "guidance": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "guided prayer": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "guiding bolt": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "gust": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "gust of wind": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "hail of thorns": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "hallow": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "hallucinatory terrain": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "hand of gul'dan": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "harm": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "haste": {
+    "category": "control",
+    "tags": [
+      "control",
+      "buff"
+    ],
+    "conditions": [
+      "incapacitated"
+    ],
+    "effectSummary": "+2 AC, doubled speed, adv. on DEX saves, extra action"
+  },
+  "heal": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "healing spirit": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "healing word": {
+    "isMultiAttack": false,
+    "attackCount": 1,
+    "upcastAttacks": 0,
+    "cantripAttackScaling": false,
+    "isCantripScale": false,
+    "projectileCount": 3,
+    "upcastProjectiles": 1,
+    "flatPerLevel": 0,
+    "stepLevels": 1,
+    "autoHit": false,
+    "resolutionMethod": "heal",
+    "executionMode": "custom",
+    "chaosJump": false,
+    "secondaryTargets": 0,
+    "upcastTargets": 0,
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "heat metal": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ]
+  },
+  "hellish rebuke": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "heroes' feast": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "heroism": {
+    "category": "temphp",
+    "tags": [
+      "temphp",
+      "buff"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "hex": {
+    "isMultiAttack": false,
+    "attackCount": 1,
+    "upcastAttacks": 0,
+    "cantripAttackScaling": false,
+    "isCantripScale": false,
+    "projectileCount": 3,
+    "upcastProjectiles": 1,
+    "flatPerLevel": 0,
+    "stepLevels": 1,
+    "durationScaling": {
+      "3": "8 hours",
+      "5": "24 hours"
+    },
+    "autoHit": false,
+    "resolutionMethod": "other",
+    "executionMode": "custom",
+    "chaosJump": false,
+    "secondaryTargets": 0,
+    "upcastTargets": 0,
+    "category": "damage",
+    "tags": [
+      "damage",
+      "control",
+      "debuff"
+    ],
+    "conditions": [
+      "cursed"
+    ]
+  },
+  "hindsight": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "hold monster": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "paralyzed"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "hold person": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "paralyzed"
+    ],
+    "upcastMode": "extra_targets",
+    "upcastTargets": 1,
+    "effectSummary": "Paralyzed on failed WIS save; repeat save each turn"
+  },
+  "holy aura": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control",
+      "buff"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "holy nova": {
+    "category": "heal",
+    "tags": [
+      "save",
+      "damage",
+      "heal"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "holy star of mystra": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "holy weapon": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control",
+      "buff"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "homunculus servant": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "hunger of hadar": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "hunter's mark": {
+    "isMultiAttack": false,
+    "attackCount": 1,
+    "upcastAttacks": 0,
+    "cantripAttackScaling": false,
+    "isCantripScale": false,
+    "projectileCount": 3,
+    "upcastProjectiles": 1,
+    "flatPerLevel": 0,
+    "stepLevels": 1,
+    "durationScaling": {
+      "3": "8 hours",
+      "5": "24 hours"
+    },
+    "autoHit": false,
+    "resolutionMethod": "other",
+    "executionMode": "custom",
+    "chaosJump": false,
+    "secondaryTargets": 0,
+    "upcastTargets": 0,
+    "category": "damage",
+    "tags": [
+      "damage",
+      "control",
+      "debuff"
+    ]
+  },
+  "hunter's mark (legacy)": {
+    "isMultiAttack": false,
+    "attackCount": 1,
+    "upcastAttacks": 0,
+    "cantripAttackScaling": false,
+    "isCantripScale": false,
+    "projectileCount": 3,
+    "upcastProjectiles": 1,
+    "flatPerLevel": 0,
+    "stepLevels": 1,
+    "durationScaling": {
+      "3": "8 hours",
+      "5": "24 hours"
+    },
+    "autoHit": false,
+    "resolutionMethod": "other",
+    "executionMode": "custom",
+    "chaosJump": false,
+    "secondaryTargets": 0,
+    "upcastTargets": 0,
+    "category": "damage",
+    "tags": [
+      "damage",
+      "debuff"
+    ]
+  },
+  "hypnotic pattern": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed",
+      "incapacitated"
+    ],
+    "effectSummary": "Charmed & incapacitated (speed 0) on failed WIS save"
+  },
+  "ice knife": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "save",
+      "damage"
+    ],
+    "upcastMode": "rider_dice",
+    "resolutionMethod": "attack",
+    "executionMode": "custom",
+    "riders": [
+      {
+        "trigger": "always",
+        "kind": "save",
+        "saveAbility": "dex",
+        "saveSuccess": "none",
+        "formula": "2d6",
+        "damageType": "cold",
+        "upcastDice": 1
+      }
+    ]
+  },
+  "ice storm": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "identify": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "illusory dragon": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "frightened"
+    ]
+  },
+  "illusory script": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "immolation": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "immovable object": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ],
+    "upcastMode": "duration"
+  },
+  "imprisonment": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "restrained",
+      "unconscious"
+    ]
+  },
+  "incendiary cloud": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "incite greed": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "infernal calling": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "infernal strike": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "infestation": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "inflict doubt": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "inflict wounds": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "innervate": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "insect plague": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "intellect fortress": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "investiture of flame": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "investiture of ice": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "investiture of stone": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "prone",
+      "stunned"
+    ]
+  },
+  "investiture of wind": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "invisibility": {
+    "category": "debuff",
+    "tags": [
+      "debuff",
+      "buff"
+    ],
+    "conditions": [
+      "invisible"
+    ],
+    "upcastMode": "extra_targets",
+    "upcastTargets": 1
+  },
+  "invulnerability": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "iron body": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "jallarzi's storm of radiance": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "blinded",
+      "deafened"
+    ]
+  },
+  "jim's glowing coin": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "jim's magic missile": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
     "isMultiAttack": true,
+    "attackCount": 3,
+    "upcastAttacks": 1,
+    "upcastMode": "extra_projectiles",
+    "projectileLabel": "Missile",
+    "ddbDicePerUnit": 2,
+    "executionMode": "custom"
+  },
+  "jump": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "kinetic jaunt": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "knock": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "laeral's silver lance": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "lay waste": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "leeching strike": {
+    "category": "heal",
+    "tags": [
+      "damage",
+      "heal"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "legend lore": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "leomund's secret chest": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "leomund's tiny hut": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "lesser restoration": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "levitate": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "life transference": {
+    "category": "heal",
+    "tags": [
+      "damage",
+      "heal"
+    ]
+  },
+  "light": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "lightning arrow": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "lightning bolt": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "lightning lure": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "lightning ring": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "deafened"
+    ]
+  },
+  "linked glyphs": {
+    "category": "debuff",
+    "tags": [
+      "debuff"
+    ],
+    "conditions": [
+      "invisible"
+    ]
+  },
+  "living flame": {
+    "category": "heal",
+    "tags": [
+      "damage",
+      "heal"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "locate animals or plants": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "locate creature": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "locate object": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "longstrider": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "maddening darkness": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "maelstrom": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "mage armor": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "mage hand": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "magic circle": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ],
+    "upcastMode": "duration"
+  },
+  "magic jar": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "magic missile": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ],
     "projectileCount": 3,
     "upcastProjectiles": 1,
     "upcastMode": "extra_projectiles",
@@ -46,30 +2989,2195 @@
     "ddbDicePerUnit": 1,
     "executionMode": "custom"
   },
-  "chaos bolt": {
-    "chaosJump": true,
-    "bounceOnDoubles": true,
+  "magic mouth": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "magic stone": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "magic weapon": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "magnify gravity": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "major image": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "mass cure wounds": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "mass heal": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "mass healing word": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "mass polymorph": {
+    "category": "temphp",
+    "tags": [
+      "save",
+      "temphp"
+    ]
+  },
+  "mass suggestion": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ],
+    "upcastMode": "duration"
+  },
+  "maximilian's earthen grasp": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "maze": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "meld into stone": {
+    "category": "damage",
+    "tags": [
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "melf's acid arrow": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "melf's minute meteors": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "mending": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "mental prison": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "message": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "metamorphosis": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "meteor swarm": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "mighty fortress": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "mind blank": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "mind sliver": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "mind spike": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "minor illusion": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "mirage arcane": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "mirror image": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "mislead": {
+    "category": "debuff",
+    "tags": [
+      "debuff"
+    ],
+    "conditions": [
+      "invisible"
+    ]
+  },
+  "misty step": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "modify memory": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed",
+      "incapacitated"
+    ]
+  },
+  "mold earth": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "moment of prescience": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "moonbeam": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "moonfire": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "mordenkainen's faithful hound": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "mordenkainen's lucubration": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "mordenkainen's magnificent mansion": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "mordenkainen's private sanctum": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "mordenkainen's sword": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "motivational speech": {
+    "category": "temphp",
+    "tags": [
+      "temphp"
+    ],
+    "upcastMode": "flat_bonus"
+  },
+  "move earth": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "nathair's mischief": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "negative energy flood": {
+    "category": "temphp",
+    "tags": [
+      "save",
+      "damage",
+      "temphp",
+      "summon"
+    ]
+  },
+  "nondetection": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "nystul's magic aura": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "otiluke's freezing sphere": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "otiluke's resilient sphere": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "otto's irresistible dance": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "pass without trace": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "passwall": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "phantasmal force": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "phantasmal killer": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "phantom steed": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "planar ally": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "planar binding": {
+    "category": "summon",
+    "tags": [
+      "save",
+      "summon"
+    ],
+    "upcastMode": "duration"
+  },
+  "plane shift": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "plant growth": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "poison spray": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "polymorph": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "power word fortify": {
+    "category": "temphp",
+    "tags": [
+      "temphp"
+    ]
+  },
+  "power word heal": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "power word kill": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "power word pain": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "power word stun": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "stunned"
+    ]
+  },
+  "prayer of healing": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "prayer of mending": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "prestidigitation": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "primal savagery": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "primordial ward": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "prismatic spray": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "blinded",
+      "petrified",
+      "restrained"
+    ]
+  },
+  "prismatic wall": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "blinded",
+      "petrified",
+      "restrained"
+    ]
+  },
+  "produce flame": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "programmed illusion": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "project image": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "protection from energy": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "protection from evil and good": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "protection from poison": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "psychic horror": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "frightened",
+      "stunned"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "psychic scream": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "stunned"
+    ]
+  },
+  "pulse wave": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "purify food and drink": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "pyrotechnics": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "rain of fire": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "raise dead": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "rary's telepathic bond": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "raulothim's psychic lance": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "incapacitated"
+    ]
+  },
+  "ravenous void": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "ray of enfeeblement": {
+    "category": "debuff",
+    "tags": [
+      "save",
+      "debuff"
+    ]
+  },
+  "ray of frost": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "ray of sickness": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage",
+      "debuff"
+    ],
+    "conditions": [
+      "poisoned"
+    ],
+    "riders": [
+      {
+        "trigger": "on_hit",
+        "kind": "effect",
+        "effectSummary": "Target is Poisoned until end of your next turn",
+        "conditions": [
+          "poisoned"
+        ]
+      }
+    ]
+  },
+  "ray of sickness (legacy)": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage",
+      "debuff"
+    ],
+    "conditions": [
+      "poisoned"
+    ],
+    "riders": [
+      {
+        "trigger": "on_hit",
+        "kind": "save",
+        "saveAbility": "con",
+        "saveSuccess": "none",
+        "conditions": [
+          "poisoned"
+        ]
+      }
+    ]
+  },
+  "reality break": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "stunned",
+      "prone",
+      "blinded"
+    ]
+  },
+  "regenerate": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "regrowth": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "reincarnate": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "remorseless winter": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "remove curse": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "rescue": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "resistance": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "resurrection": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "reverse gravity": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "revivify": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "reweave fate": {
+    "category": "temphp",
+    "tags": [
+      "temphp"
+    ]
+  },
+  "rime's binding ice": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "roar of ursoc": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "rope trick": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "rune strike": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "sacred flame": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "sanctuary": {
+    "category": "buff",
+    "tags": [
+      "save",
+      "buff"
+    ]
+  },
+  "sapping sting": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control",
+      "debuff"
+    ],
+    "conditions": [
+      "prone"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "scatter": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "scorching ray": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "isMultiAttack": true,
+    "attackCount": 3,
+    "upcastAttacks": 1,
+    "upcastMode": "extra_projectiles",
+    "projectileLabel": "Ray",
+    "ddbDicePerUnit": 2,
+    "executionMode": "custom",
+    "aliases": [
+      "Scorching Ray (2024)",
+      "Scorching Ray - Ray"
+    ]
+  },
+  "scourge strike": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ],
+    "conditions": [
+      "poisoned"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "scrying": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "searing smite": {
+    "category": "damage",
+    "resolutionMethod": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "see invisibility": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "seeming": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "sending": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "sequester": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "invisible",
+      "unconscious"
+    ]
+  },
+  "serpent sting": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ],
+    "conditions": [
+      "poisoned"
+    ]
+  },
+  "shadow blade": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ],
     "upcastMode": "extra_dice",
+    "stepLevels": 2
+  },
+  "shadow of moil": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "shadow word: pain": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "shape water": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "shapechange": {
+    "category": "temphp",
+    "tags": [
+      "temphp"
+    ]
+  },
+  "shatter": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "shattering star": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "shield": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "shield of faith": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ],
+    "effectSummary": "+2 AC"
+  },
+  "shillelagh": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "shining smite": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "shocking grasp": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "sickening radiance": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ],
+    "conditions": [
+      "exhaustion"
+    ]
+  },
+  "sigil of chains": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "sigil of flame": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "silence": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "deafened"
+    ]
+  },
+  "silent image": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "silvery barbs": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "simbul's synostodweomer": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "simulacrum": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "skill empowerment": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "skywrite": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "sleep": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "incapacitated",
+      "unconscious"
+    ]
+  },
+  "sleet storm": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "slow": {
+    "category": "debuff",
+    "tags": [
+      "save",
+      "debuff"
+    ],
+    "effectSummary": "-2 AC/DEX saves, halved speed, no reactions"
+  },
+  "snare": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "snilloc's snowball swarm": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "songal's elemental suffusion": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "sorcerous burst": {
+    "isMultiAttack": false,
+    "attackCount": 1,
+    "upcastAttacks": 0,
+    "cantripAttackScaling": false,
+    "isCantripScale": true,
+    "projectileCount": 3,
+    "upcastProjectiles": 1,
+    "flatPerLevel": 0,
+    "stepLevels": 1,
+    "autoHit": false,
+    "resolutionMethod": "attack",
+    "executionMode": "custom",
+    "explodeCondition": "x",
+    "chaosJump": false,
+    "damageTypeChoices": [
+      "acid",
+      "cold",
+      "fire",
+      "lightning",
+      "poison",
+      "psychic",
+      "thunder"
+    ],
+    "secondaryTargets": 0,
+    "upcastTargets": 0,
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "soul cage": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "soul reap": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "spare the dying": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "speak with animals": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "speak with dead": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "speak with plants": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "spellfire flare": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "spellfire storm": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "duration"
+  },
+  "spider climb": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "spike growth": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "spirit guardians": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "spirit lantern": {
+    "category": "heal",
+    "tags": [
+      "save",
+      "damage",
+      "heal"
+    ]
+  },
+  "spirit of death": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "spirit shroud": {
+    "category": "damage",
+    "tags": [
+      "damage",
+      "buff"
+    ]
+  },
+  "spiritual weapon": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "stepLevels": 2
+  },
+  "spray of cards": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "staggering smite": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "stunned"
+    ]
+  },
+  "starfall": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "starry wisp": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "steel wind strike": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "isMultiAttack": true,
+    "attackCount": 5,
+    "upcastAttacks": 0,
+    "upcastMode": "none",
+    "projectileLabel": "Strike",
     "executionMode": "custom"
   },
-  "chromatic orb": {
-    "upcastMode": "extra_dice",
-    "damageTypeChoices": ["acid", "cold", "fire", "lightning", "poison", "thunder"],
-    "executionMode": "custom"
+  "stinking cloud": {
+    "category": "debuff",
+    "tags": [
+      "save",
+      "debuff"
+    ],
+    "conditions": [
+      "poisoned"
+    ]
+  },
+  "stone shape": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "stoneskin": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "storm of vengeance": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "deafened"
+    ]
+  },
+  "storm sphere": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "save",
+      "damage"
+    ]
+  },
+  "suggestion": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "charmed"
+    ]
+  },
+  "summon aberration": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon beast": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon celestial": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon construct": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon dinosaur": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon draconic spirit": {
+    "category": "summon",
+    "tags": [
+      "save",
+      "summon"
+    ]
+  },
+  "summon dragon": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon elemental": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon fey": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon fiend": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon greater demon": {
+    "category": "summon",
+    "tags": [
+      "save",
+      "summon"
+    ]
+  },
+  "summon lesser demons": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon plant": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon shadowspawn": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "summon undead": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "sunbeam": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "sunburst": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "swift quiver": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "sword burst": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "syluné's viper": {
+    "category": "temphp",
+    "tags": [
+      "attack",
+      "damage",
+      "temphp",
+      "control"
+    ],
+    "conditions": [
+      "incapacitated",
+      "poisoned"
+    ]
+  },
+  "symbol": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "frightened",
+      "incapacitated",
+      "stunned",
+      "unconscious"
+    ]
+  },
+  "synaptic static": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ]
+  },
+  "tasha's bubbling cauldron": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "tasha's caustic brew": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "tasha's hideous laughter": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "incapacitated",
+      "prone"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "tasha's mind whip": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "tasha's otherworldly guise": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "telekinesis": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "telepathy": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "teleport": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "teleportation circle": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "temple of the gods": {
+    "category": "heal",
+    "tags": [
+      "save",
+      "heal"
+    ]
+  },
+  "temporal shunt": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ],
+    "upcastMode": "extra_targets"
+  },
+  "tenser's floating disk": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "tenser's transformation": {
+    "category": "temphp",
+    "tags": [
+      "save",
+      "damage",
+      "temphp",
+      "debuff",
+      "buff"
+    ],
+    "conditions": [
+      "exhaustion"
+    ]
+  },
+  "tether essence": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "thaumaturgy": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "thorn whip": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "throw glaive": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "thunder step": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "thunderclap": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "thunderous smite": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "thunderwave": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "tidal wave": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "time dilation": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "time ravage": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "time stop": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "tiny servant": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ],
+    "upcastMode": "extra_targets"
   },
   "toll the dead": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
     "upcastMode": "extra_dice",
-    "conditionalDie": { "label": "Target Missing HP", "die": "d12" },
+    "conditionalDie": {
+      "label": "Target Missing HP",
+      "die": "d12"
+    },
     "executionMode": "custom"
   },
-  "ice knife": {
-    "upcastMode": "extra_dice",
-    "executionMode": "custom",
-    "rider": {
-      "saveAbility": "dex",
-      "saveSuccess": "none",
-      "formula": "2d6",
-      "damageType": "cold"
-    }
+  "tongues": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "tranquility": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "transfix": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "charmed",
+      "incapacitated"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "transmute rock": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "transport via plants": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "tree of life": {
+    "category": "heal",
+    "tags": [
+      "heal",
+      "temphp"
+    ]
+  },
+  "tree stride": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "true polymorph": {
+    "category": "temphp",
+    "tags": [
+      "save",
+      "temphp",
+      "summon"
+    ]
+  },
+  "true resurrection": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ]
+  },
+  "true seeing": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "true strike": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "tsunami": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "uncertain footing": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "unseen servant": {
+    "category": "summon",
+    "tags": [
+      "summon"
+    ]
+  },
+  "upheaval": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "vampiric blood": {
+    "category": "heal",
+    "tags": [
+      "heal"
+    ],
+    "upcastMode": "extra_dice"
+  },
+  "vampiric touch": {
+    "category": "heal",
+    "tags": [
+      "attack",
+      "damage",
+      "heal"
+    ],
+    "riders": [
+      {
+        "trigger": "on_hit",
+        "kind": "heal",
+        "effectSummary": "Regain HP equal to half necrotic damage dealt"
+      }
+    ]
+  },
+  "vicious mockery": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "debuff"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "vision of elapsing eons": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "exhaustion",
+      "paralyzed"
+    ]
+  },
+  "vitriolic sphere": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "void eruption": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "save",
+      "damage"
+    ]
+  },
+  "vortex warp": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "wail of the banshee": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "deafened"
+    ]
+  },
+  "wall of fire": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "wall of force": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "wall of ice": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "wall of light": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "wall of sand": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "blinded"
+    ]
+  },
+  "wall of stone": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
+  },
+  "wall of thorns": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "wall of water": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "wardaway": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "warding bond": {
+    "category": "buff",
+    "tags": [
+      "buff"
+    ]
+  },
+  "warding wind": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "deafened"
+    ]
+  },
+  "warp sense": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "water breathing": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "water walk": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "watery sphere": {
+    "category": "control",
+    "tags": [
+      "save",
+      "control"
+    ],
+    "conditions": [
+      "prone",
+      "restrained"
+    ]
+  },
+  "waves of exhaustion": {
+    "category": "debuff",
+    "tags": [
+      "save",
+      "debuff"
+    ],
+    "conditions": [
+      "exhaustion"
+    ]
+  },
+  "web": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ],
+    "effectSummary": "Restrained on failed DEX save; difficult terrain"
+  },
+  "weird": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "frightened"
+    ]
+  },
+  "whirlwind": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "restrained"
+    ]
+  },
+  "wind walk": {
+    "category": "control",
+    "tags": [
+      "control"
+    ],
+    "conditions": [
+      "stunned"
+    ]
+  },
+  "wind wall": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ]
+  },
+  "wish": {
+    "category": "heal",
+    "tags": [
+      "damage",
+      "heal"
+    ]
+  },
+  "witch bolt": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ]
+  },
+  "wither and bloom": {
+    "category": "heal",
+    "tags": [
+      "save",
+      "damage",
+      "heal"
+    ]
+  },
+  "word of radiance": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "word of recall": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "wrath": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "damage"
+    ],
+    "upcastMode": "cantrip_dice"
+  },
+  "wrath of nature": {
+    "category": "damage",
+    "tags": [
+      "attack",
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone",
+      "restrained"
+    ]
+  },
+  "wrathful smite": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "frightened"
+    ]
+  },
+  "wristpocket": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "yolande's regal presence": {
+    "category": "damage",
+    "tags": [
+      "save",
+      "damage",
+      "control"
+    ],
+    "conditions": [
+      "prone"
+    ]
+  },
+  "zephyr strike": {
+    "category": "damage",
+    "tags": [
+      "damage"
+    ]
+  },
+  "zone of amicability": {
+    "category": "utility",
+    "tags": [
+      "utility"
+    ]
+  },
+  "zone of truth": {
+    "category": "utility",
+    "tags": [
+      "save"
+    ]
   }
 }

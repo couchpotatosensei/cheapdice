@@ -665,7 +665,10 @@ export function initTokenHud() {
 
       // AC Toggle Button
       if (getSetting("featureTokenAc") && !colRight.querySelector(".ac-toggle-btn")) {
-        const isAcVisible = Boolean(token.document.getFlag("world", "showAC"));
+        const isAcVisible = Boolean(
+          token.document.getFlag(MODULE_ID, FLAGS.SHOW_AC) ??
+          token.document.getFlag("world", "showAC")
+        );
 
         const acToggleBtn = document.createElement("div");
         acToggleBtn.className = `control-icon ac-toggle-btn ${isAcVisible ? "active" : ""}`;
@@ -679,8 +682,12 @@ export function initTokenHud() {
           event.preventDefault();
           event.stopPropagation();
 
-          const newState = !token.document.getFlag("world", "showAC");
-          await token.document.setFlag("world", "showAC", newState);
+          const currentState = Boolean(
+            token.document.getFlag(MODULE_ID, FLAGS.SHOW_AC) ??
+            token.document.getFlag("world", "showAC")
+          );
+          const newState = !currentState;
+          await token.document.setFlag(MODULE_ID, FLAGS.SHOW_AC, newState);
           renderTokenAcBadge(token);
           app.render();
         });

@@ -3,6 +3,7 @@
 // =============================================================================
 
 import { MODULE_ID, SETTINGS } from "../src/constants.js";
+import { applySpellBuffOnActor, buildSpellBuffButtonHtml, clearLongRestSpellBuffs, getSpellBuffConfig, toggleSpellBuffOnActor } from "./spell-buffs.js";
 
 function getSetting(key, fallback = true) {
   if (game.settings.settings.has(`${MODULE_ID}.${key}`)) {
@@ -12,6 +13,271 @@ function getSetting(key, fallback = true) {
     return game.settings.get("cheapdice", key);
   }
   return fallback;
+}
+
+/**
+ * Determine whether an attack/spell config should auto-target the nearest hostile token
+ * when no targets are explicitly selected. Healing, Temp HP, Max HP, self, and point
+ * spells must never auto-target hostile creatures.
+ * @param {object} config
+ * @returns {boolean}
+ */
+export function shouldAutoTargetHostile(config) {
+  if (!config || typeof config !== "object") return true;
+  const res = String(config.resolutionMethod || "").toLowerCase().trim();
+  if (["heal", "temp_hp", "max_hp", "other"].includes(res)) return false;
+  if (getSpellBuffConfig(config.spellName || config.name)) return false;
+  const dmgType = String(config.damageType || config.selectedDamageType || "").toLowerCase().trim();
+  if (["healing", "temphp"].includes(dmgType)) return false;
+  const targetType = String(config.targetType || "").toLowerCase().trim();
+  if (["self", "point"].includes(targetType)) return false;
+  return true;
+}
+
+/**
+ * Compute actor HP field updates for applying or unapplying a spell's healing, Temp HP,
+ * or Max HP + Current HP bonus (e.g. Aid).
+ * @param {object} hpData
+ * @param {"heal"|"temp_hp"|"max_hp"} mode
+ * @param {number} amount
+ * @param {object|null} [existingRecord=null]
+ * @returns {{ action: "apply"|"unapply", updates: object, nextRecord: object|null, summary: string }}
+ */
+export function computeHpApplication(hpData, mode, amount, existingRecord = null) {
+  const curHp = Number(hpData?.value) || 0;
+  const baseMax = Number(hpData?.max) || 0;
+  const curTemp = Number(hpData?.temp) || 0;
+  const curTempMax = Number(hpData?.tempmax) || 0;
+  const amt = Math.max(0, Number(amount) || 0);
+
+  if (existingRecord) {
+    if (mode === "temp_hp") {
+      const updates = existingRecord.appliedTemp
+        ? { "system.attributes.hp.temp": Number(existingRecord.prevTemp) || 0 }
+        : {};
+      return {
+        action: "unapply",
+        updates,
+        nextRecord: null,
+        summary: existingRecord.appliedTemp ? `reverted Temp HP to ${Number(existingRecord.prevTemp) || 0}` : "cleared Temp HP toggle"
+      };
+    }
+    if (mode === "max_hp") {
+      const revertedTempMax = curTempMax - (Number(existingRecord.deltaTempMax) || 0);
+      const revertedEffMax = baseMax + revertedTempMax;
+      const revertedHp = Math.max(0, Math.min(revertedEffMax, curHp - (Number(existingRecord.deltaValue) || 0)));
+      return {
+        action: "unapply",
+        updates: {
+          "system.attributes.hp.tempmax": revertedTempMax,
+          "system.attributes.hp.value": revertedHp
+        },
+        nextRecord: null,
+        summary: `removed +${Number(existingRecord.deltaTempMax) || 0} Max HP`
+      };
+    }
+    const revertedHp = Math.max(0, curHp - (Number(existingRecord.deltaValue) || 0));
+    return {
+      action: "unapply",
+      updates: { "system.attributes.hp.value": revertedHp },
+      nextRecord: null,
+      summary: `reverted ${Number(existingRecord.deltaValue) || 0} HP`
+    };
+  }
+
+  if (mode === "temp_hp") {
+    const nextTemp = Math.max(curTemp, amt);
+    const appliedTemp = nextTemp > curTemp;
+    return {
+      action: "apply",
+      updates: appliedTemp ? { "system.attributes.hp.temp": nextTemp } : {},
+      nextRecord: appliedTemp ? { mode: "temp_hp", prevTemp: curTemp, nextTemp, appliedTemp: true } : null,
+      summary: appliedTemp ? `gained ${nextTemp} Temp HP` : `already has ${curTemp} Temp HP (>= ${amt})`
+    };
+  }
+
+  if (mode === "max_hp") {
+    const nextTempMax = curTempMax + amt;
+    const nextEffMax = baseMax + nextTempMax;
+    const nextHp = Math.min(nextEffMax, curHp + amt);
+    const deltaValue = Math.max(0, nextHp - curHp);
+    return {
+      action: "apply",
+      updates: {
+        "system.attributes.hp.tempmax": nextTempMax,
+        "system.attributes.hp.value": nextHp
+      },
+      nextRecord: { mode: "max_hp", deltaValue, deltaTempMax: amt },
+      summary: `gained +${amt} Max HP (+${deltaValue} current HP)`
+    };
+  }
+
+  const effMax = Number.isFinite(Number(hpData?.effectiveMax))
+    ? Number(hpData.effectiveMax)
+    : (baseMax + curTempMax);
+  const nextHp = Math.min(effMax, curHp + amt);
+  const deltaValue = Math.max(0, nextHp - curHp);
+  return {
+    action: "apply",
+    updates: deltaValue > 0 ? { "system.attributes.hp.value": nextHp } : {},
+    nextRecord: deltaValue > 0 ? { mode: "heal", deltaValue } : null,
+    summary: deltaValue > 0 ? `regained ${deltaValue} HP` : "already at full HP"
+  };
+}
+
+/**
+ * Build toggleable Apply/Unapply HP button HTML for healing, Temp HP, and Max HP spell cards.
+ * @param {"heal"|"temp_hp"|"max_hp"} resolutionMethod
+ * @param {number} totalValue
+ * @param {string} spellName
+ * @returns {string}
+ */
+export function buildHealApplyButtonHtml(resolutionMethod, totalValue, spellName = "Spell", options = {}) {
+  let color = "#28a745";
+  let bg = "rgba(40, 167, 69, 0.12)";
+  let icon = "fa-heart";
+  let label = `Apply Healing (+${totalValue} HP)`;
+  if (resolutionMethod === "temp_hp") {
+    color = "#17a2b8";
+    bg = "rgba(23, 162, 184, 0.12)";
+    icon = "fa-shield-alt";
+    label = `Apply Temp HP (+${totalValue})`;
+  } else if (resolutionMethod === "max_hp") {
+    color = "#20c997";
+    bg = "rgba(32, 201, 151, 0.12)";
+    icon = "fa-plus-circle";
+    label = `Apply Max & Current HP (+${totalValue})`;
+  }
+  const safeSpell = String(spellName || "Spell").replace(/"/g, "&quot;");
+  const safeCasterId = String(options?.casterActorId || "").replace(/"/g, "&quot;");
+  const safeItemId = String(options?.itemId || "").replace(/"/g, "&quot;");
+  return `
+    <div style="margin-top: 6px;">
+      <button type="button" class="cheapdice-spell-apply-hp-btn"
+        data-apply-mode="${resolutionMethod}"
+        data-amount="${totalValue}"
+        data-spell-name="${safeSpell}"
+        data-caster-actor-id="${safeCasterId}"
+        data-item-id="${safeItemId}"
+        data-default-label="${label}"
+        data-default-color="${color}"
+        data-default-bg="${bg}"
+        data-default-icon="${icon}"
+        style="width: 100%; padding: 5px 8px; border-radius: 4px; border: 1px solid ${color}; background: ${bg}; color: ${color}; font-weight: 700; font-size: 0.84em; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 5px;">
+        <i class="fas ${icon}"></i> ${label}
+      </button>
+    </div>
+  `;
+}
+
+/**
+ * Build chat-card HTML for spell riders (e.g. Ice Knife AoE save, Vampiric Touch heal, Ray of Sickness save).
+ * @param {object} config
+ * @param {number} spellDC
+ * @param {number} [totalDamage=0]
+ * @param {string} [actorId=""]
+ * @returns {string}
+ */
+export function buildSpellRidersHtml(config, spellDC, totalDamage = 0, actorId = "") {
+  const rawRiders = Array.isArray(config?.riders)
+    ? config.riders
+    : (config?.rider && typeof config.rider === "object" ? [config.rider] : []);
+  const riders = rawRiders.filter(r => r && typeof r === "object");
+
+  const coveredConditions = new Set();
+  for (const r of riders) {
+    if (Array.isArray(r.conditions)) {
+      for (const c of r.conditions) {
+        const norm = String(c || "").trim().toLowerCase();
+        if (norm) coveredConditions.add(norm);
+      }
+    }
+  }
+
+  const rawConditions = Array.isArray(config?.conditions) ? config.conditions : [];
+  const uncoveredConditions = rawConditions
+    .map(c => String(c || "").trim())
+    .filter(c => c && !coveredConditions.has(c.toLowerCase()));
+
+  const effectSummary = String(config?.effectSummary || "").trim();
+
+  if (riders.length === 0 && uncoveredConditions.length === 0 && !effectSummary) return "";
+
+  const spellName = String(config?.spellName || "Spell").replace(/"/g, "&quot;");
+  const safeActorId = String(actorId || "").replace(/"/g, "&quot;");
+
+  const rows = riders.map((r) => {
+    const kind = String(r.kind || (r.saveAbility ? "save" : "effect")).toLowerCase();
+    const triggerLabel = r.trigger === "on_hit" ? "On Hit" : (r.trigger === "on_fail" ? "On Fail" : "");
+    const triggerPrefix = triggerLabel ? `<strong>${triggerLabel}:</strong> ` : "";
+    const conds = Array.isArray(r.conditions) && r.conditions.length > 0
+      ? ` (${r.conditions.map(c => String(c).charAt(0).toUpperCase() + String(c).slice(1)).join(", ")})`
+      : "";
+
+    if (kind === "save") {
+      const saveAbil = String(r.saveAbility || "dex").toUpperCase();
+      const dmgType = String(r.damageType || "").toUpperCase();
+      const rollBtn = r.formula
+        ? `<button type="button" class="cheapdice-spell-rider-btn" data-rider-kind="roll" data-formula="${String(r.formula).replace(/"/g, "&quot;")}" data-damage-type="${dmgType}" data-spell-name="${spellName}" style="padding: 2px 8px; font-size: 0.78em; font-weight: 600; border-radius: 3px; border: 1px solid #4b5d88; background: #fff; color: #2b3a4a; cursor: pointer;">Roll ${r.formula}${dmgType ? ` ${dmgType}` : ""}</button>`
+        : "";
+      return `
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; background: rgba(43, 116, 137, 0.08); border: 1px solid rgba(43, 116, 137, 0.3); border-radius: 4px; margin-top: 4px;">
+          <span style="font-size: 0.8em; color: #235d6e;">${triggerPrefix}DC ${spellDC} ${saveAbil} Save${conds}</span>
+          ${rollBtn}
+        </div>
+      `;
+    }
+
+    if (kind === "heal") {
+      const halfHeal = totalDamage > 0 ? Math.floor(totalDamage / 2) : 0;
+      const healBtn = halfHeal > 0
+        ? `<button type="button" class="cheapdice-spell-rider-btn" data-rider-kind="heal" data-heal-amount="${halfHeal}" data-actor-id="${safeActorId}" data-spell-name="${spellName}" style="padding: 2px 8px; font-size: 0.78em; font-weight: 600; border-radius: 3px; border: 1px solid #2e7d32; background: #fff; color: #1b5e20; cursor: pointer;">Apply +${halfHeal} HP</button>`
+        : "";
+      return `
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; background: rgba(46, 125, 50, 0.08); border: 1px solid rgba(46, 125, 50, 0.3); border-radius: 4px; margin-top: 4px;">
+          <span style="font-size: 0.8em; color: #1b5e20;">${triggerPrefix}${r.effectSummary || "Regain HP"}</span>
+          ${healBtn}
+        </div>
+      `;
+    }
+
+    const rollBtn = r.formula
+      ? `<button type="button" class="cheapdice-spell-rider-btn" data-rider-kind="roll" data-formula="${String(r.formula).replace(/"/g, "&quot;")}" data-damage-type="${String(r.damageType || "").toUpperCase()}" data-spell-name="${spellName}" style="padding: 2px 8px; font-size: 0.78em; font-weight: 600; border-radius: 3px; border: 1px solid #4b5d88; background: #fff; color: #2b3a4a; cursor: pointer;">Roll ${r.formula}</button>`
+      : "";
+    return `
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; background: rgba(75, 93, 136, 0.08); border: 1px solid rgba(75, 93, 136, 0.3); border-radius: 4px; margin-top: 4px;">
+        <span style="font-size: 0.8em; color: #2b3a4a;">${triggerPrefix}${r.effectSummary || r.formula || kind}${conds}</span>
+        ${rollBtn}
+      </div>
+    `;
+  }).join("");
+
+  let conditionRow = "";
+  if (uncoveredConditions.length > 0) {
+    const resMethod = String(config?.resolutionMethod || "").toLowerCase();
+    const condTrigger = resMethod === "save" ? "On Fail" : (resMethod === "attack" ? "On Hit" : "Effect");
+    const condNames = uncoveredConditions
+      .map(c => c.charAt(0).toUpperCase() + c.slice(1).toLowerCase())
+      .join(", ");
+    conditionRow = `
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; background: rgba(75, 93, 136, 0.08); border: 1px solid rgba(75, 93, 136, 0.3); border-radius: 4px; margin-top: 4px;">
+        <span style="font-size: 0.8em; color: #2b3a4a;"><strong>${condTrigger}:</strong> Applies ${condNames}</span>
+      </div>
+    `;
+  }
+
+  let summaryRow = "";
+  if (riders.length === 0 && uncoveredConditions.length === 0 && effectSummary) {
+    const resMethod = String(config?.resolutionMethod || "").toLowerCase();
+    const summaryTrigger = resMethod === "save" ? "On Fail" : (resMethod === "attack" ? "On Hit" : "Effect");
+    summaryRow = `
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 6px; background: rgba(75, 93, 136, 0.08); border: 1px solid rgba(75, 93, 136, 0.3); border-radius: 4px; margin-top: 4px;">
+        <span style="font-size: 0.8em; color: #2b3a4a;"><strong>${summaryTrigger}:</strong> ${effectSummary}</span>
+      </div>
+    `;
+  }
+
+  return `<div style="margin-top: 6px;">${rows}${conditionRow}${summaryRow}</div>`;
 }
 
 /**
@@ -567,6 +833,15 @@ function registerSocketHandlers() {
 
   socket.register("showTimerDialog", showTimerDialog);
   socket.register("closeTimerDialog", closeTimerDialog);
+  socket.register("applySpellBuff", async (buffKey, actorId, userId, options = {}) => {
+    const targetActor = game.actors?.get?.(actorId);
+    if (!targetActor) return { action: "blocked", summary: "Target actor not found." };
+    const buffOpts = { casterActorId: options?.casterActorId || "" };
+    if (options?.mode === "apply") {
+      return await applySpellBuffOnActor(targetActor, buffKey, buffOpts);
+    }
+    return await toggleSpellBuffOnActor(targetActor, buffKey, buffOpts);
+  });
 
   const gmClaimedDdbRolls = new Map();
   socket.register("claimDdbRoll", (keys = [], source = "ddb") => {
@@ -642,7 +917,7 @@ function registerSocketHandlers() {
       : Array.from(rollUser?.targets || game.user.targets).map(t => t.id);
 
     const animationsEnabled = getSetting("featureAnimations");
-    if (animationsEnabled && targetIds.length === 0 && token) {
+    if (animationsEnabled && targetIds.length === 0 && token && shouldAutoTargetHostile(config)) {
       const isHostileNpc = actor.type === "npc" && (token.document.disposition === CONST.TOKEN_DISPOSITIONS.HOSTILE);
       if (!isHostileNpc) {
         const hostiles = canvas.tokens.placeables.filter(t => {
@@ -1757,7 +2032,7 @@ function registerSocketHandlers() {
 
     const animationsEnabled = getSetting("featureAnimations");
     // If not self/point/healing and no targets, auto-target nearest hostile for player / non-hostile tokens
-    if (animationsEnabled && targetIds.length === 0 && token && !isHealingType && targetType !== "self" && targetType !== "point") {
+    if (animationsEnabled && targetIds.length === 0 && token && shouldAutoTargetHostile(config)) {
       const isHostileNpc = actor.type === "npc" && (token.document.disposition === CONST.TOKEN_DISPOSITIONS.HOSTILE);
       if (!isHostileNpc) {
         const hostiles = canvas.tokens.placeables.filter(t => {
@@ -1831,6 +2106,17 @@ function registerSocketHandlers() {
     tags.push(`Target: ${targetLabel}`);
     tags.push(`Dur: ${duration}`);
     if (concentration) tags.push("Concentration");
+    const isRitual = Boolean(
+      config?.ritual ||
+      (() => {
+        const sheetSpell = (config?.itemId ? actor?.items?.get?.(config.itemId) : null)
+          || (spellName ? actor?.items?.getName?.(spellName) : null);
+        const props = sheetSpell?.system?.properties;
+        return (typeof props?.has === "function" ? props.has("ritual") : Boolean(props?.ritual)) ||
+          Boolean(sheetSpell?.system?.components?.ritual);
+      })()
+    );
+    if (isRitual) tags.push("Ritual");
 
     let compList = [];
     if (components?.v) compList.push("V");
@@ -1846,20 +2132,21 @@ function registerSocketHandlers() {
     const tagsHtml = tags.map(t => {
       const isDdb = t === "DDB";
       const isConc = t === "Concentration";
+      const isRit = t === "Ritual";
       const isSlot = t.startsWith("Slot:");
-      const bg = isDdb ? "rgba(227, 25, 55, 0.12)" : (isConc ? "rgba(163, 72, 72, 0.15)" : (isSlot ? "rgba(43, 116, 137, 0.15)" : "rgba(114, 137, 218, 0.18)"));
-      const border = isDdb ? "rgba(227, 25, 55, 0.4)" : (isConc ? "rgba(163, 72, 72, 0.4)" : (isSlot ? "rgba(43, 116, 137, 0.4)" : "rgba(114, 137, 218, 0.4)"));
-      const color = isDdb ? "#c41230" : (isConc ? "#a34848" : (isSlot ? "#235d6e" : "#4b5d88"));
+      const bg = isDdb ? "rgba(227, 25, 55, 0.12)" : (isConc ? "rgba(163, 72, 72, 0.15)" : (isRit ? "rgba(13, 148, 136, 0.14)" : (isSlot ? "rgba(43, 116, 137, 0.15)" : "rgba(114, 137, 218, 0.18)")));
+      const border = isDdb ? "rgba(227, 25, 55, 0.4)" : (isConc ? "rgba(163, 72, 72, 0.4)" : (isRit ? "rgba(13, 148, 136, 0.4)" : (isSlot ? "rgba(43, 116, 137, 0.4)" : "rgba(114, 137, 218, 0.4)")));
+      const color = isDdb ? "#c41230" : (isConc ? "#a34848" : (isRit ? "#0f766e" : (isSlot ? "#235d6e" : "#4b5d88")));
       return `<span style="display: inline-block; background: ${bg}; border: 1px solid ${border}; border-radius: 3px; padding: 1px 5px; font-size: 0.75em; font-weight: ${isDdb ? "700" : "600"}; color: ${color};">${t}</span>`;
     }).join("");
 
     const fullSpellDescription = (config.description || config.summary || "").trim();
     const descriptionHtmlBlock = fullSpellDescription ? `
-      <details style="margin-bottom: 6px; border: 1px solid rgba(75, 93, 136, 0.3); border-radius: 4px; padding: 5px 8px; background: rgba(75, 93, 136, 0.05);">
+      <details style="margin-bottom: 6px; border: 1px solid rgba(75, 93, 136, 0.55); border-radius: 4px; padding: 5px 8px; background: rgba(75, 93, 136, 0.05);">
         <summary style="font-weight: 700; font-size: 0.9em; color: #4b5d88; cursor: pointer; user-select: none; text-transform: uppercase; letter-spacing: 0.5px;">
           <i class="fas fa-sparkles" style="margin-right: 4px;"></i> Spell Description
         </summary>
-        <div class="spell-description-content" style="margin-top: 6px; font-size: 0.9em; line-height: 1.45; color: #2b3a4a; border-top: 1px solid rgba(75, 93, 136, 0.15); padding-top: 4px;">
+        <div class="spell-description-content" style="margin-top: 6px; font-size: 0.9em; line-height: 1.45; color: #2b3a4a; border-top: 1px solid rgba(75, 93, 136, 0.35); padding-top: 4px;">
           ${fullSpellDescription}
         </div>
       </details>
@@ -1984,6 +2271,8 @@ function registerSocketHandlers() {
             </div>
           </div>
 
+          ${buildHealApplyButtonHtml(resolutionMethod, totalValue, spellName, { casterActorId: actor.id, itemId: config.itemId })}
+
           <details style="margin-top: 6px; padding: 2px 4px;">
             <summary style="font-weight: 600; font-size: 0.82em; color: #666; cursor: pointer;">Formula Breakdown</summary>
             <div style="padding-top: 4px; border-top: 1px solid #e0e0e0; font-size: 0.8em; color: #555; margin-top: 3px;">
@@ -1991,6 +2280,7 @@ function registerSocketHandlers() {
               ${includeMod ? `<div><strong>Spellcasting Mod:</strong> +${abilityMod} (${effSpellAbil.toUpperCase()})</div>` : ''}
             </div>
           </details>
+          ${buildSpellRidersHtml(config, spellDC, totalValue, actor.id)}
         </div>
       `;
 
@@ -2014,6 +2304,10 @@ function registerSocketHandlers() {
 
     // --- Utility Branch ---
     if (resolutionMethod === "other") {
+      const utilityBuffCfg = getSpellBuffConfig(spellName);
+      if (utilityBuffCfg?.autoApplyOnCast) {
+        await applySpellBuffOnActor(actor, utilityBuffCfg, { casterActorId: actor.id });
+      }
       const summaryText = (config.summary || "No effect summary provided.").trim();
       const utilityCard = `
         <div style="font-family: inherit; color: #333;">
@@ -2028,10 +2322,13 @@ function registerSocketHandlers() {
 
           <div style="background: rgba(75, 93, 136, 0.08); border: 1px solid rgba(75, 93, 136, 0.3); border-radius: 4px; padding: 8px 10px; margin-top: 4px;">
             <div style="font-weight: bold; font-size: 0.8em; color: #4b5d88; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px;">
-              <i class="fas fa-sparkles"></i> Spell Description
+              <i class="fas fa-sparkles"></i> ${String(config.category || "Spell").toUpperCase()}
             </div>
+            ${config.effectSummary ? `<div style="font-size: 0.9em; font-weight: 600; color: #235d6e; margin-bottom: 4px;">${config.effectSummary}</div>` : ""}
             <div style="font-size: 0.9em; line-height: 1.4; color: #2b3a4a;">${fullSpellDescription || summaryText}</div>
           </div>
+          ${buildSpellRidersHtml({ ...config, effectSummary: "" }, spellDC, 0, actor.id)}
+          ${buildSpellBuffButtonHtml(spellName, { casterActorId: actor.id, itemId: config.itemId })}
         </div>
       `;
 
@@ -2051,6 +2348,7 @@ function registerSocketHandlers() {
       if (Number(flatDamageBonus)) dartFormula += ` + ${flatDamageBonus}`;
 
       let totalDartDamage = 0;
+      let summaryRowsHtml = "";
       let dartsAuditHtml = "";
       const rolledObjects = [];
 
@@ -2060,15 +2358,25 @@ function registerSocketHandlers() {
         totalDartDamage += dRoll.total;
         const dHtml = await dRoll.render();
 
+        summaryRowsHtml += `
+          <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; align-items: center; padding: 4px 2px; border-bottom: 1px dotted #ccc; font-size: 0.85em;">
+            <div><strong style="color: #4b5d88;">Roll ${i}</strong></div>
+            <div style="text-align: center; color: #5a32a3; font-weight: 600;">auto hit</div>
+            <div style="text-align: right;">
+              <strong style="font-size: 1.05em; color: #2b3a4a;">${dRoll.total}</strong>
+            </div>
+          </div>
+        `;
+
         dartsAuditHtml += `
-          <div style="margin-bottom: 4px;">
-            <div style="font-size: 0.8em; font-weight: bold; color: #4b5d88;">Dart ${i}</div>
-            <div style="transform: scale(0.95);">${dHtml}</div>
+          <div style="margin-top: 6px; padding: 4px; background: rgba(0,0,0,0.02); border-radius: 4px; border: 1px solid #eee;">
+            <div style="font-weight: bold; font-size: 0.82em; color: #4b5d88; margin-bottom: 3px;">Roll ${i} Audit</div>
+            <div style="transform: scale(0.9); margin: -4px 0;">${dHtml}</div>
           </div>
         `;
       }
 
-      const typeDisplay = selectedDamageType.toUpperCase();
+      const typeDisplay = String(selectedDamageType || "force").toUpperCase();
       const autoCard = `
         <div style="font-family: inherit; color: #333;">
           <div style="display: flex; align-items: baseline; justify-content: space-between; border-bottom: 2px solid #343a40; padding-bottom: 3px; margin-bottom: 6px;">
@@ -2082,31 +2390,40 @@ function registerSocketHandlers() {
 
           ${descriptionHtmlBlock}
 
-          <div style="background: rgba(111, 66, 193, 0.08); border: 1px solid rgba(111, 66, 193, 0.3); border-radius: 4px; padding: 5px; text-align: center; margin-bottom: 6px;">
-            <span style="font-weight: bold; font-size: 0.9em; color: #5a32a3;"><i class="fas fa-bullseye"></i> AUTOMATIC HIT (${dartsToRoll} PROJECTILES)</span>
-          </div>
+          ${components?.costly && components?.description ? `
+            <div style="font-size: 0.78em; color: #b35900; background: rgba(179, 89, 0, 0.08); padding: 3px 6px; border-radius: 3px; margin-bottom: 6px;">
+              <i class="fas fa-coins"></i> <strong>Requires:</strong> ${components.description}
+            </div>
+          ` : ''}
 
-          <div style="background: rgba(0,0,0,0.02); border: 1px solid #d2d7df; border-radius: 4px; padding: 6px; margin-bottom: 6px;">
-            ${dartsAuditHtml}
+          <div style="background: rgba(0,0,0,0.03); border: 1px solid #d2d7df; border-radius: 4px; padding: 6px 8px; margin-bottom: 6px;">
+            <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; border-bottom: 1px solid #ddd; padding-bottom: 3px; margin-bottom: 3px; font-size: 0.75em; font-weight: bold; color: #777;">
+              <div>Attack</div>
+              <div style="text-align: center;">To Hit (Adv/Dis)</div>
+              <div style="text-align: right;">Dmg</div>
+            </div>
+            ${summaryRowsHtml}
           </div>
 
           <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; text-align: center;">
-            <div>
-              <div style="font-size: 0.75em; font-weight: 600; color: #777;">TOTAL DAMAGE</div>
+            <div style="flex: 1; padding: 0 4px;">
+              <div style="font-size: 0.75em; font-weight: 600; color: #777;">${dartsToRoll > 1 ? "COMBINED BASE" : "DAMAGE TOTAL"}</div>
               <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${totalDartDamage}</div>
             </div>
-            <div style="border-left: 1px solid rgba(0,0,0,0.1); padding-left: 14px;">
+            <div style="flex: 1; border-left: 1px solid rgba(0,0,0,0.1); padding: 0 4px;">
               <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TYPE</div>
               <div style="font-size: 1.1em; font-weight: bold; color: #2b3a4a;">${typeDisplay}</div>
             </div>
           </div>
 
           <details style="margin-top: 6px; padding: 2px 4px;">
-            <summary style="font-weight: 600; font-size: 0.82em; color: #666; cursor: pointer;">Formula Breakdown</summary>
+            <summary style="font-weight: 600; font-size: 0.82em; color: #666; cursor: pointer;">Dice Roll Audits & Formula</summary>
             <div style="padding-top: 4px; border-top: 1px solid #e0e0e0; font-size: 0.8em; color: #555; margin-top: 3px;">
               <div><strong>Dart Formula:</strong> ${dartFormula} (${typeDisplay})</div>
+              ${dartsAuditHtml}
             </div>
           </details>
+          ${buildSpellRidersHtml(config, spellDC, totalDartDamage, actor.id)}
         </div>
       `;
 
@@ -2264,25 +2581,25 @@ function registerSocketHandlers() {
         totalStandardDamage += baseDmg;
 
         let atk1Style = "color: #2b3a4a;";
-        if (d20_1 >= critThreshold) atk1Style = "color: #18521e; font-weight: bold;";
+        if (d20_1 >= critThreshold) atk1Style = "color: #28a745; font-weight: bold;";
         else if (d20_1 === 1) atk1Style = "color: #a33; font-weight: bold;";
 
-        let atk2Style = "color: #666;";
-        if (d20_2 >= critThreshold) atk2Style = "color: #18521e; font-weight: bold;";
+        let atk2Style = "color: #2b3a4a;";
+        if (d20_2 >= critThreshold) atk2Style = "color: #28a745; font-weight: bold;";
         else if (d20_2 === 1) atk2Style = "color: #a33; font-weight: bold;";
 
-        const rowLabel = numAttacks > 1 ? `Ray ${i}` : "Attack";
+        const rowLabel = `Roll ${i}`;
 
         const dmgDisplayHtml = isCrit
-          ? `<strong style="font-size: 1.05em; color: #2b3a4a;">${baseDmg}</strong> <span style="font-size: 0.85em; color: #18521e; font-weight: bold;">(+${maxCritBonus} crit)</span>`
+          ? `<strong style="font-size: 1.05em; color: #2b3a4a;">${baseDmg}</strong> <span style="font-size: 0.85em; color: #28a745; font-weight: bold;">(+${maxCritBonus} crit)</span>`
           : `<strong style="font-size: 1.05em; color: #2b3a4a;">${baseDmg}</strong>`;
 
         summaryRowsHtml += `
-          <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; align-items: center; padding: 4px 2px; border-bottom: 1px dotted #ccc; font-size: 0.85em;">
+          <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; align-items: center; padding: 5px 2px; border-bottom: 1px dotted #9aa3b2; font-size: 0.85em;">
             <div><strong style="color: #4b5d88;">${rowLabel}</strong></div>
-            <div style="text-align: center;">
+            <div style="text-align: center; font-size: 1.15em;">
               <span style="${atk1Style}"><strong>${atkRoll.total}</strong></span>
-              <span style="font-size: 0.85em; ${atk2Style}"> (${advRoll.total})</span>
+              <span style="${atk2Style}"><strong> (${advRoll.total})</strong></span>
             </div>
             <div style="text-align: right;">
               ${dmgDisplayHtml}
@@ -2301,7 +2618,7 @@ function registerSocketHandlers() {
         else if (d20_2 === 1) advHtml = advHtml.replace('dice-total', 'dice-total fumble');
 
         detailedAuditHtml += `
-          <div style="margin-top: 6px; padding: 4px; background: rgba(0,0,0,0.02); border-radius: 4px; border: 1px solid #eee;">
+          <div style="margin-top: 6px; padding: 4px; background: rgba(0,0,0,0.02); border-radius: 4px; border: 1px solid #b5bcc7;">
             <div style="font-weight: bold; font-size: 0.82em; color: #4b5d88; margin-bottom: 3px;">${rowLabel} Audit</div>
             <div style="display: flex; gap: 6px;">
               <div style="flex: 1; text-align: center;">
@@ -2316,7 +2633,7 @@ function registerSocketHandlers() {
             <div style="margin-top: 4px;">
               <div style="font-size: 0.75em; color: #777; text-align: center;">Base Damage</div>
               <div style="transform: scale(0.9); margin: -4px 0;">${dmgHtml}</div>
-              ${isCrit ? `<div style="text-align: center; font-size: 0.78em; color: #18521e; font-weight: bold; margin-top: 2px;">+${maxCritBonus} Max Crit Added =${baseDmg + maxCritBonus}</div>` : ''}
+              ${isCrit ? `<div style="text-align: center; font-size: 0.78em; color: #28a745; font-weight: bold; margin-top: 2px;">+${maxCritBonus} Max Crit Added =${baseDmg + maxCritBonus}</div>` : ''}
             </div>
           </div>
         `;
@@ -2344,24 +2661,24 @@ function registerSocketHandlers() {
 
           ${attackChaosBanner}
 
-          <div style="background: rgba(0,0,0,0.03); border: 1px solid #d2d7df; border-radius: 4px; padding: 6px 8px; margin-bottom: 6px;">
-            <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; border-bottom: 1px solid #ddd; padding-bottom: 3px; margin-bottom: 3px; font-size: 0.75em; font-weight: bold; color: #777;">
-              <div>TARGET</div>
-              <div style="text-align: center;">ATK (ADV)</div>
-              <div style="text-align: right;">DMG</div>
+          <div style="background: rgba(0,0,0,0.03); border: 1px solid #8c96a6; border-radius: 4px; padding: 6px 8px; margin-bottom: 6px;">
+            <div style="display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; border-bottom: 1px solid #b5bcc7; padding-bottom: 3px; margin-bottom: 3px; font-size: 0.75em; font-weight: bold; color: #777;">
+              <div>Attack</div>
+              <div style="text-align: center;">To Hit (Adv/Dis)</div>
+              <div style="text-align: right;">Dmg</div>
             </div>
             ${summaryRowsHtml}
           </div>
 
-          <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; text-align: center;">
-            <div style="flex: 1; ${hasAnyCrit ? 'border-right: 1px solid rgba(0,0,0,0.1);' : ''} padding: 0 4px;">
+          <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border: 1px solid #8c96a6; border-radius: 4px; padding: 6px 4px; text-align: center;">
+            <div style="flex: 1; ${hasAnyCrit ? 'border-right: 1px solid rgba(0,0,0,0.22);' : ''} padding: 0 4px;">
               <div style="font-size: 0.75em; font-weight: 600; color: #777;">${numAttacks > 1 ? "COMBINED BASE" : "DAMAGE TOTAL"}</div>
               <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${totalStandardDamage}</div>
             </div>
             ${hasAnyCrit ? `
-            <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.1); padding: 0 4px;">
-              <div style="font-size: 0.75em; font-weight: 600; color: #18520b;">CRITICAL TOTAL</div>
-              <div style="font-size: 1.25em; font-weight: bold; color: #18520b;">${totalStandardDamage + totalCritBonus}</div>
+            <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.22); padding: 0 4px;">
+              <div style="font-size: 0.75em; font-weight: 600; color: #28a745;">CRITICAL TOTAL</div>
+              <div style="font-size: 1.25em; font-weight: bold; color: #28a745;">${totalStandardDamage + totalCritBonus}</div>
             </div>` : ''}
             <div style="flex: 1; padding: 0 4px;">
               <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TYPE</div>
@@ -2378,6 +2695,7 @@ function registerSocketHandlers() {
               ${detailedAuditHtml}
             </div>
           </details>
+          ${buildSpellRidersHtml(config, spellDC, totalStandardDamage, actor.id)}
         </div>
       `;
 
@@ -2399,12 +2717,19 @@ function registerSocketHandlers() {
       return;
     }
 
-    // --- Save Branch (Fireball, Sacred Flame, etc.) ---
-    const saveLabel = saveAbility.toUpperCase();
-    const attackHtmlBlock = `
-      <div style="background: rgba(43, 116, 137, 0.1); border: 1px solid rgba(43, 116, 137, 0.35); border-radius: 4px; padding: 6px; text-align: center; margin-bottom: 6px;">
+    // --- Save / Direct Damage Branch (Fireball, Sacred Flame, Cloud of Daggers, etc.) ---
+    const isDirectDamageOnly = resolutionMethod === "damage";
+    const rawSaveAbil = saveAbility instanceof Set
+      ? Array.from(saveAbility)[0]
+      : (Array.isArray(saveAbility) ? saveAbility[0] : saveAbility);
+    const cleanSaveAbil = String(rawSaveAbil || "dex").trim().toLowerCase() || "dex";
+    const saveLabel = cleanSaveAbil.toUpperCase();
+    const attackHtmlBlock = isDirectDamageOnly
+      ? ""
+      : `
+      <button type="button" class="cheapdice-dc-save-btn" data-ability="${cleanSaveAbil}" data-dc="${spellDC}" title="Click to roll ${saveLabel} Saving Throw (DC ${spellDC}) for selected token(s)" style="width: 100%; background: rgba(43, 116, 137, 0.1); border: 1px solid rgba(43, 116, 137, 0.35); border-radius: 4px; padding: 6px; text-align: center; margin-bottom: 6px; cursor: pointer; display: block;">
         <div style="font-size: 1.05em; font-weight: bold; color: #235d6e;">DC ${spellDC} ${saveLabel} Saving Throw</div>
-      </div>
+      </button>
     `;
 
     const cleanExtraDice = [extraDiceFormula, extraDamageModifier].filter(Boolean).map(s => String(s).trim().replace(/^\+/, "").trim()).filter(Boolean).join(" + ");
@@ -2448,28 +2773,32 @@ function registerSocketHandlers() {
         : (cleanExtraDice || `${flatDmgNum}`);
 
       let damageTotalDisplay = "";
-      if (saveSuccess === "half") {
+      if (!isDirectDamageOnly && saveSuccess === "half") {
         const halfDamage = Math.floor(normalDamageTotal / 2);
         damageTotalDisplay = `
-          <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
-            <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.1);">
+          <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border: 1px solid #8c96a6; border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
+            <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.22); padding: 0 4px;">
               <div style="font-size: 0.75em; font-weight: 600; color: #a34848;">FAILED SAVE</div>
               <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${normalDamageTotal}</div>
             </div>
-            <div style="flex: 1;">
+            <div style="flex: 1; border-right: 1px solid rgba(0,0,0,0.22); padding: 0 4px;">
               <div style="font-size: 0.75em; font-weight: 600; color: #4b5d88;">SUCCESSFUL SAVE</div>
               <div style="font-size: 1.25em; font-weight: bold; color: #555;">${halfDamage}</div>
+            </div>
+            <div style="flex: 1; padding: 0 4px;">
+              <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TYPE</div>
+              <div style="font-size: 1.1em; font-weight: bold; color: #2b3a4a;">${typeDisplay}</div>
             </div>
           </div>
         `;
       } else {
         damageTotalDisplay = `
-          <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
+          <div style="display: flex; justify-content: space-around; background: rgba(0,0,0,0.04); border: 1px solid #8c96a6; border-radius: 4px; padding: 6px 4px; margin-top: 6px; text-align: center;">
             <div>
               <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TOTAL</div>
               <div style="font-size: 1.25em; font-weight: bold; color: #2b3a4a;">${normalDamageTotal}</div>
             </div>
-            <div style="border-left: 1px solid rgba(0,0,0,0.1); padding-left: 14px;">
+            <div style="border-left: 1px solid rgba(0,0,0,0.22); padding-left: 14px;">
               <div style="font-size: 0.75em; font-weight: 600; color: #777;">DAMAGE TYPE</div>
               <div style="font-size: 1.1em; font-weight: bold; color: #2b3a4a;">${typeDisplay}</div>
             </div>
@@ -2517,10 +2846,11 @@ function registerSocketHandlers() {
         <details style="margin-top: 6px; padding: 2px 4px;">
           <summary style="font-weight: 600; font-size: 0.82em; color: #666; cursor: pointer;">Formula Breakdown</summary>
           <div style="padding-top: 4px; border-top: 1px solid #e0e0e0; font-size: 0.8em; color: #555; margin-top: 3px;">
-            <div><strong>Spell Save DC:</strong> 8 + PB (${prof}) + ${effSpellAbil.toUpperCase()} (${abilityMod}) = DC ${spellDC}</div>
+            ${isDirectDamageOnly ? "" : `<div><strong>Spell Save DC:</strong> 8 + PB (${prof}) + ${effSpellAbil.toUpperCase()} (${abilityMod}) = DC ${spellDC}</div>`}
             ${damageBreakdownLine}
           </div>
         </details>
+        ${buildSpellRidersHtml(config, spellDC, damageRoll?.total || 0, actor.id)}
       </div>
     `;
 
@@ -2967,6 +3297,7 @@ function registerSocketHandlers() {
       if (typeof window.CustomRolls?.rechargeActorTrackers === "function") {
         await window.CustomRolls.rechargeActorTrackers(actor, "lr");
       }
+      await clearLongRestSpellBuffs(actor);
 
       summaryRows.push(`
         <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 2px; border-bottom: 1px dotted #ccc; font-size: 0.85em;">
@@ -3641,8 +3972,8 @@ async function triggerSequencerAnimation(actor, config, rollUser = null, autoTar
     }
   }
 
-  // Fallback: If no target and player owned / non-hostile, acquire nearest hostile
-  if (targets.length === 0) {
+  // Fallback: If no target and player owned / non-hostile, acquire nearest hostile (never for healing/support/self/point)
+  if (targets.length === 0 && shouldAutoTargetHostile(config)) {
     const isHostileNpc = actor.type === "npc" && (token.document.disposition === CONST.TOKEN_DISPOSITIONS.HOSTILE);
     if (!isHostileNpc) {
       const hostiles = canvas.tokens.placeables.filter(t => {

@@ -29,6 +29,7 @@ import {
   resetDdbDiagnostics
 } from "../modules/ddb-listener.js";
 import { registerSocketHandlers, injectD20IntoRoll, injectDiceIntoRoll } from "../modules/socket-handlers.js";
+import { setSpellQuirks } from "../modules/spell-adapter.js";
 
 describe("D&D Beyond Game Log Listener", () => {
   it("parseDdbGameLogEvent parses advantage attack rolls and marks dropped dice", () => {
@@ -344,6 +345,7 @@ describe("D&D Beyond Game Log Listener", () => {
     let createdMessages = [];
     globalThis.Roll = MockRoll;
     globalThis.Die = MockDie;
+    globalThis.CONST = { CHAT_MESSAGE_STYLES: { OTHER: 0 } };
     globalThis.ChatMessage = {
       create: async (data) => {
         createdMessages.push(data);
@@ -594,6 +596,7 @@ describe("D&D Beyond Game Log Listener", () => {
     let createdMessages = [];
     globalThis.Roll = MockRoll;
     globalThis.Die = MockDie;
+    globalThis.CONST = { CHAT_MESSAGE_STYLES: { OTHER: 0 } };
     globalThis.ChatMessage = {
       create: async (data) => {
         createdMessages.push(data);
@@ -728,6 +731,7 @@ describe("D&D Beyond Game Log Listener", () => {
 
   it("postDdbRollToFoundry drops rolls for non-imported characters when requireImported is enabled", async () => {
     let createdMessages = [];
+    globalThis.CONST = { CHAT_MESSAGE_STYLES: { OTHER: 0 } };
     globalThis.ChatMessage = {
       create: async (data) => {
         createdMessages.push(data);
@@ -923,7 +927,7 @@ describe("D&D Beyond Game Log Listener", () => {
     assert.equal(spellMsg.rolls[2].total, 12, "2d10 roll with face 6 must total 12");
 
     // Must match Dice Stuff spell attack table and total blocks
-    assert.ok(spellContent.includes("ATK (ADV)"), "Card must render Dice Stuff ATK (ADV) header");
+    assert.ok(spellContent.includes("To Hit (Adv/Dis)"), "Card must render Dice Stuff To Hit (Adv/Dis) header");
     assert.ok(spellContent.includes("DAMAGE TOTAL"), "Card must render DAMAGE TOTAL block");
     assert.ok(spellContent.includes("CRITICAL TOTAL"), "Card must render CRITICAL TOTAL block");
     assert.ok(spellContent.includes("DAMAGE TYPE"), "Card must render DAMAGE TYPE block");
@@ -2160,6 +2164,7 @@ describe("D&D Beyond Game Log Listener", () => {
       flags: { ddbimporter: { ddbbeyond: { characterId: "123045754" } } }
     };
     const fakeMessages = [];
+    globalThis.CONST = { CHAT_MESSAGE_STYLES: { OTHER: 0 } };
     globalThis.ChatMessage = {
       getSpeaker: ({ actor }) => ({ actor: actor?.id, alias: actor?.name }),
       create: async (payload) => {
@@ -2535,6 +2540,7 @@ describe("D&D Beyond Game Log Listener", () => {
       flags: { ddbimporter: { ddbbeyond: { characterId: "555444333" } } }
     };
     const fakeMessages = [];
+    globalThis.CONST = { CHAT_MESSAGE_STYLES: { OTHER: 0 } };
     globalThis.ChatMessage = {
       getSpeaker: ({ actor }) => ({ actor: actor?.id, alias: actor?.name }),
       create: async (payload) => {
@@ -2661,6 +2667,7 @@ describe("D&D Beyond Game Log Listener", () => {
     assert.equal(parsed[0].saveAbility, "dex");
 
     const createdMessages = [];
+    globalThis.CONST = { CHAT_MESSAGE_STYLES: { OTHER: 0 } };
     globalThis.ChatMessage = {
       getSpeaker: ({ alias }) => ({ alias }),
       create: async (payload) => {
@@ -2885,6 +2892,7 @@ describe("D&D Beyond Game Log Listener", () => {
     globalThis.Die = MockDie;
     globalThis.CONST = { TOKEN_DISPOSITIONS: { HOSTILE: -1, NEUTRAL: 0, FRIENDLY: 1, SECRET: -2 } };
     globalThis.CONFIG = { sounds: { dice: "dice.wav" } };
+    globalThis.CONST = { CHAT_MESSAGE_STYLES: { OTHER: 0 } };
     globalThis.ChatMessage = {
       getSpeaker: ({ actor }) => ({ actor: actor?.id, alias: actor?.name }),
       create: async (payload) => {
@@ -3225,5 +3233,360 @@ describe("D&D Beyond Game Log Listener", () => {
     injectDiceIntoRoll(dmgRoll, [{ dieType: "d10", dieValue: 8 }, { dieType: "d10", dieValue: 9 }], 17);
     assert.equal(dmgRoll.terms[0]._total, 17);
     assert.equal(dmgRoll._total, 17);
+  });
+
+  it("runSpellAttackRoll renders DAMAGE TOTAL for direct-damage spells and FAILED/SUCCESSFUL SAVE for half-save spells", async () => {
+    const actor = {
+      id: "caster-1",
+      name: "Warlock",
+      system: {
+        attributes: { prof: 3, spellcasting: "cha", spelldc: 15 },
+        abilities: { cha: { mod: 4 } }
+      },
+      getActiveTokens: () => [],
+      getFlag: () => null
+    };
+    const actorMap = new Map([[actor.id, actor]]);
+    const createdMessages = [];
+    const handlers = {};
+
+    globalThis.CONST = { CHAT_MESSAGE_STYLES: { OTHER: 0 } };
+    globalThis.ChatMessage = {
+      getSpeaker: ({ actor: spkActor } = {}) => ({ actor: spkActor?.id, alias: spkActor?.name }),
+      create: async (msg) => {
+        createdMessages.push(msg);
+        return msg;
+      }
+    };
+    globalThis.CONFIG = { sounds: { dice: "" } };
+    globalThis.Roll = class {
+      constructor(formula) {
+        this.formula = formula;
+        this.terms = [];
+        this.dice = [];
+        this._total = undefined;
+        const m = String(formula).trim().match(/^(\d+)d(\d+)/i);
+        if (m) {
+          const d = { faces: Number(m[2]), results: Array.from({ length: Number(m[1]) }, () => ({ result: 1, active: true })) };
+          this.terms.push(d);
+          this.dice.push(d);
+        }
+      }
+      get total() { return this._total ?? 0; }
+      async evaluate() { return this; }
+      async render() { return `<div class="dice-roll">${this.total}</div>`; }
+    };
+    globalThis.window = {};
+    globalThis.socketlib = {
+      registerModule: () => ({
+        register: (name, fn) => {
+          handlers[name] = fn;
+        }
+      })
+    };
+    globalThis.game = {
+      user: { id: "gm-1", isGM: true, targets: new Set() },
+      users: { get: () => ({ id: "gm-1", isGM: true, targets: new Set() }) },
+      settings: { settings: new Map(), get: () => false },
+      modules: { get: () => ({ active: true }) },
+      actors: { get: (id) => actorMap.get(id) }
+    };
+    registerSocketHandlers();
+
+    // Direct-damage spell (even if stale saveSuccess: "half" is passed) must show DAMAGE TOTAL, not FAILED SAVE
+    await handlers.runSpellAttackRoll({
+      spellName: "Hex",
+      spellAbility: "cha",
+      resolutionMethod: "damage",
+      saveSuccess: "half",
+      damageType: "necrotic",
+      damageDieSize: "6",
+      damageDiceCount: 1,
+      baseLevel: 1,
+      injectedDamageDice: [{ dieType: "d6", dieValue: 5, dropped: false }],
+      injectedDamageTotal: 5
+    }, actor.id, "gm-1");
+
+    const hexHtml = createdMessages[0].content;
+    assert.ok(hexHtml.includes("DAMAGE TOTAL"), "Hex direct-damage card should show DAMAGE TOTAL");
+    assert.ok(!hexHtml.includes("FAILED SAVE"), "Hex direct-damage card must not show FAILED SAVE");
+    assert.ok(!hexHtml.includes("SUCCESSFUL SAVE"), "Hex direct-damage card must not show SUCCESSFUL SAVE");
+
+    // Save spell with saveSuccess: "half" must show FAILED SAVE and halved SUCCESSFUL SAVE
+    await handlers.runSpellAttackRoll({
+      spellName: "Dissonant Whispers",
+      spellAbility: "cha",
+      resolutionMethod: "save",
+      saveAbility: "wis",
+      saveSuccess: "half",
+      damageType: "psychic",
+      damageDieSize: "6",
+      damageDiceCount: 3,
+      baseLevel: 1,
+      injectedDamageDice: [
+        { dieType: "d6", dieValue: 4, dropped: false },
+        { dieType: "d6", dieValue: 3, dropped: false },
+        { dieType: "d6", dieValue: 4, dropped: false }
+      ],
+      injectedDamageTotal: 11
+    }, actor.id, "gm-1");
+
+    const dwHtml = createdMessages[1].content;
+    assert.ok(dwHtml.includes("DC 15 WIS Saving Throw"), "Dissonant Whispers card should show WIS save DC");
+    assert.ok(dwHtml.includes("FAILED SAVE"), "Dissonant Whispers card should show FAILED SAVE");
+    assert.ok(dwHtml.includes("SUCCESSFUL SAVE"), "Dissonant Whispers card should show SUCCESSFUL SAVE");
+    assert.ok(dwHtml.includes(">11<"), "Dissonant Whispers card should show full damage 11");
+    assert.ok(dwHtml.includes(">5<"), "Dissonant Whispers card should show halved damage 5");
+
+    // Utility spell (resolutionMethod: "other", e.g. Alter Self) must render its riders on the chat card
+    await handlers.runSpellAttackRoll({
+      spellName: "Alter Self",
+      spellAbility: "cha",
+      resolutionMethod: "other",
+      category: "buff",
+      summary: "Assume a different form.",
+      riders: [{ trigger: "always", kind: "effect", effectSummary: "1d6 natural weapons (+1 to hit/dmg)" }]
+    }, actor.id, "gm-1");
+
+    const alterSelfHtml = createdMessages[2].content;
+    assert.ok(alterSelfHtml.includes("1d6 natural weapons (+1 to hit/dmg)"), "Utility spell card should render riders");
+
+    // Auto-hit spell (resolutionMethod: "auto", e.g. Magic Missile) must use spell attack card layout with "auto hit"
+    await handlers.runSpellAttackRoll({
+      spellName: "Magic Missile",
+      spellAbility: "int",
+      resolutionMethod: "auto",
+      projectileCount: 3,
+      damageType: "force",
+      damageDieSize: "4",
+      damageDiceCount: 1,
+      flatDamageBonus: 1,
+      baseLevel: 1
+    }, actor.id, "gm-1");
+
+    const mmHtml = createdMessages[3].content;
+    assert.ok(mmHtml.includes("To Hit (Adv/Dis)"), "Auto-hit card must use Attack | To Hit (Adv/Dis) | Dmg table");
+    assert.ok(mmHtml.includes(">Roll 1<") && mmHtml.includes(">Roll 3<"), "Auto-hit card must render Roll 1..Roll 3");
+    assert.ok(mmHtml.includes(">auto hit<"), "Auto-hit card must show 'auto hit' in To Hit (Adv/Dis) column");
+    assert.ok(mmHtml.includes("COMBINED BASE"), "Multi-dart auto-hit card must show COMBINED BASE");
+    assert.ok(mmHtml.includes("Dice Roll Audits & Formula"), "Auto-hit card must tuck dice audits inside details");
+  });
+
+  it("buildDdbCustomChatCardHtml routes rollType 'spell' to buildDdbSpellAttackCardHtml with Set activities and costly components", () => {
+    const chromaticOrbItem = {
+      id: "spell-co",
+      name: "Chromatic Orb",
+      type: "spell",
+      system: {
+        level: 1,
+        ability: "int",
+        duration: { units: "inst" },
+        target: { type: "creature" },
+        materials: { value: "a diamond worth at least 50 gp", cost: 50, consumed: false },
+        properties: new Set(["vocal", "somatic", "material"]),
+        activities: new Map([
+          [
+            "act-atk",
+            {
+              type: "attack",
+              damage: { parts: [{ types: new Set(["lightning"]) }] }
+            }
+          ]
+        ])
+      }
+    };
+
+    const wizardActor = {
+      id: "wiz-co-1",
+      name: "Evoker",
+      system: {
+        abilities: { int: { mod: 4 } },
+        attributes: { prof: 3, spellcasting: "int" }
+      }
+    };
+
+    const parsedSpellRoll = {
+      characterName: "Evoker",
+      actionName: "Chromatic Orb",
+      rollType: "spell",
+      rollMode: "advantage",
+      keptD20: 18,
+      d20Values: [18, 9],
+      modifier: 7,
+      total: 25,
+      formula: "1d20 + 7"
+    };
+
+    const html = buildDdbCustomChatCardHtml(parsedSpellRoll, wizardActor, {
+      matchingItem: chromaticOrbItem,
+      damage: { normalTotal: 14, formula: "3d8" }
+    });
+
+    assert.ok(html.includes("To Hit (Adv/Dis)"), "rollType 'spell' must render Dice Stuff spell attack card");
+    assert.ok(html.includes(">Roll 1<"), "Spell attack row label must be Roll 1");
+    assert.ok(html.includes("LIGHTNING"), "Must unwrap Set damage type LIGHTNING from activities");
+    assert.ok(html.includes("Requires:</strong> a diamond worth at least 50 gp"), "Must render costly material component banner");
+    assert.ok(html.includes("(16)"), "Companion d20 total (9 + 7 = 16) must use parsedRoll.d20Values[1]");
+  });
+
+  it("buildDdbCustomChatCardHtml renders unified DC save+damage card with damage header and riders", () => {
+    const dissonantItem = {
+      id: "spell-dw",
+      name: "Dissonant Whispers",
+      type: "spell",
+      system: {
+        level: 1,
+        ability: "cha",
+        duration: { units: "inst" },
+        target: { type: "creature" },
+        properties: new Set(["vocal"]),
+        activities: new Map([
+          [
+            "act-save",
+            {
+              type: "save",
+              save: { ability: new Set(["wis"]), scaling: "half" },
+              damage: { parts: [{ types: new Set(["psychic"]) }], onSave: "half" }
+            }
+          ]
+        ])
+      }
+    };
+
+    const bardActor = {
+      id: "bard-dw-1",
+      name: "Lore Bard",
+      system: {
+        abilities: { cha: { mod: 4 } },
+        attributes: { prof: 3, spellcasting: "cha", spell: { dc: 15 } }
+      }
+    };
+
+    const parsedSaveSpell = {
+      characterName: "Lore Bard",
+      actionName: "Dissonant Whispers",
+      rollType: "spell",
+      rollMode: "normal",
+      formula: "3d6",
+      total: 11,
+      pairedDamage: {
+        formula: "3d6",
+        total: 11,
+        damageType: "psychic"
+      }
+    };
+
+    const saveInfo = resolveSpellSaveInfo(dissonantItem, bardActor);
+    const html = buildDdbCustomChatCardHtml(parsedSaveSpell, bardActor, {
+      matchingItem: dissonantItem,
+      saveInfo,
+      spellConfig: {
+        spellName: "Dissonant Whispers",
+        resolutionMethod: "save",
+        effectSummary: "Target must immediately use its reaction to move away."
+      }
+    });
+
+    assert.ok(!html.includes("To Hit (Adv/Dis)"), "Save+damage spell must not render attack table");
+    assert.ok(html.includes("DC 15 WIS Saving Throw"), "Must render DC 15 WIS Saving Throw button");
+    assert.ok(html.includes("PSYCHIC DAMAGE (3d6)"), "Must render native-style damage header");
+    assert.ok(html.includes("FAILED SAVE"), "Must render FAILED SAVE box");
+    assert.ok(html.includes(">11<"), "Must render full damage 11");
+    assert.ok(html.includes("SUCCESSFUL SAVE"), "Must render SUCCESSFUL SAVE box");
+    assert.ok(html.includes(">5<"), "Must render half damage 5");
+    assert.ok(html.includes("DAMAGE TYPE"), "Must render DAMAGE TYPE third box on half-save cards");
+    assert.ok(html.includes(">PSYCHIC<"), "Must render PSYCHIC inside DAMAGE TYPE box");
+    assert.ok(html.includes("On Fail:"), "Must render buildSpellRidersHtml On Fail summary");
+    assert.ok(html.includes("move away"), "Must include spell rider effect summary");
+
+    // Fallback without matchingItem must not emit a bogus Cantrip tag
+    const fallbackHtml = buildDdbSpellSaveCardHtml(
+      { characterName: "Lore Bard", actionName: "Shatter", rollType: "damage", formula: "3d8", total: 14, damageType: "thunder" },
+      bardActor,
+      null,
+      { isSaveSpell: true, saveAbility: "con", saveSuccess: "half", spellAbility: "cha", spellDC: 15 }
+    );
+    assert.ok(!fallbackHtml.includes(">Cantrip<"), "Missing item fallback must not emit bogus Cantrip tag");
+    assert.ok(fallbackHtml.includes("THUNDER DAMAGE (3d8)"), "Fallback must include damage header");
+  });
+
+  it("buildDdbCustomChatCardHtml does not route zero-damage utility save spells into buildDdbSpellSaveCardHtml", () => {
+    const holdPersonItem = {
+      id: "spell-hp",
+      name: "Hold Person",
+      type: "spell",
+      system: {
+        level: 2,
+        ability: "wis",
+        activities: new Map([["act-save", { type: "save", save: { ability: new Set(["wis"]) } }]])
+      }
+    };
+    const clericActor = {
+      id: "cleric-1",
+      name: "Cleric",
+      system: { abilities: { wis: { mod: 4 } }, attributes: { prof: 3, spellcasting: "wis", spell: { dc: 15 } } }
+    };
+    const html = buildDdbCustomChatCardHtml(
+      { characterName: "Cleric", actionName: "Hold Person", rollType: "spell", formula: "1d20", total: 10 },
+      clericActor,
+      { matchingItem: holdPersonItem, saveInfo: { isSaveSpell: true, saveAbility: "wis", spellDC: 15 } }
+    );
+    assert.ok(!html.includes("FAILED SAVE"), "Zero-damage save spell must not render save+damage card");
+
+    const ensnaringItem = {
+      id: "spell-ensnaring",
+      name: "Ensnaring Strike",
+      type: "spell",
+      system: {
+        level: 1,
+        ability: "wis",
+        activities: new Map([
+          ["act-save", {
+            type: "save",
+            save: { ability: new Set(["str"]) },
+            damage: { parts: [{ number: 1, denomination: 6, types: new Set(["piercing"]) }] }
+          }]
+        ])
+      }
+    };
+    setSpellQuirks({ "ensnaring strike": { category: "utility", resolutionMethod: "other" } }, false);
+    const ensnaringHtml = buildDdbCustomChatCardHtml(
+      { characterName: "Ranger", actionName: "Ensnaring Strike", rollType: "spell", formula: "1d20", total: 10 },
+      clericActor,
+      { matchingItem: ensnaringItem, saveInfo: { isSaveSpell: true, saveAbility: "str", saveSuccess: "half", spellDC: 15 }, damage: { total: 4, formula: "1d6" } }
+    );
+    assert.ok(!ensnaringHtml.includes("FAILED SAVE"), "Ensnaring Strike utility quirk must not render save+damage card on cast");
+  });
+
+  it("resolveSpellSaveInfo detects half damage from parts[0].onSave or description when unset, without overriding explicit none", () => {
+    const fireballDescItem = {
+      id: "spell-fb-desc",
+      name: "Fireball",
+      type: "spell",
+      system: {
+        level: 3,
+        description: { value: "<p>A target takes 8d6 fire damage on a failed save, or half as much damage on a successful one.</p>" },
+        activities: new Map([
+          ["s1", { type: "save", save: { ability: new Set(["dex"]) }, damage: { parts: [{ types: new Set(["fire"]) }] } }]
+        ])
+      }
+    };
+    const saveDesc = resolveSpellSaveInfo(fireballDescItem, { system: { attributes: { prof: 3, spell: { dc: 15 } } } });
+    assert.equal(saveDesc.saveSuccess, "half");
+
+    const explicitNoneItem = {
+      id: "spell-sf-none",
+      name: "Sacred Flame",
+      type: "spell",
+      system: {
+        level: 0,
+        description: { value: "<p>half as much damage</p>" },
+        activities: new Map([
+          ["s1", { type: "save", save: { ability: new Set(["dex"]) }, damage: { onSave: "none", parts: [{ types: new Set(["radiant"]) }] } }]
+        ])
+      }
+    };
+    const saveNone = resolveSpellSaveInfo(explicitNoneItem, { system: { attributes: { prof: 3, spell: { dc: 15 } } } });
+    assert.equal(saveNone.saveSuccess, "none");
   });
 });
