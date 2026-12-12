@@ -26,3 +26,38 @@
 - **Smartphone Music App — Spotify "Now Playing" Sync (Display-Only):**
   - Concept: Sync the smartphone `Music` app to the GM's Spotify account to display what's currently playing (track title, artist, album art, progress/playing state) with no playback controls.
   - Implementation notes: Use Spotify Web API (`GET /v1/me/player/currently-playing`) with read-only `user-read-currently-playing` scope via OAuth 2.0 PKCE in the browser; GM client polls every ~5–10s and broadcasts metadata to players via `game.socket`. Requires a Spotify Developer App with HTTPS Redirect URI (metadata only, no audio streaming).
+- **Explore More Chat Commands (`chatMessage` Hook):**
+  - Parked after implementing `/hud` whisper summary in `modules/token-hud.js` (v1.0.235).
+  - Concept: Expand whisper-only and quick-action slash commands using `Hooks.on("chatMessage", ...)` (compatible with `formatChatMessageWithMode` in `modules/chat-controls.js`).
+  - Ideas to explore: `/hud 1`–`4` (trigger a HUD action slot directly from chat), `/slots` (whisper remaining spell slots), `/ac` or `/dc` (whisper quick defense/DC summary), and `/help` (whisper a list of available module slash commands).
+- **Spell Mule — Spells to Revisit:**
+  - Cantrips and Level 1 Spells:
+    - Armor of Agathys
+    - Arms of Hadar
+    - Blade Ward
+    - Compelled Duel
+    - Dissonant Whispers (Legacy)
+    - Ensnaring Strike (Legacy)
+    - Friends
+    - Hail of Thorns
+    - Hex (Legacy)
+    - Mind Sliver
+    - Ray of Sickness (Legacy)
+    - Searing Smite (Legacy)
+    - Tasha's Hideous Laughter (Legacy)
+    - Tenser's Floating Disk (Legacy)
+    - Thorn Whip
+    - Thunder Clap
+    - Thunderous Smite
+    - Toll the Dead (Legacy)
+    - Witch Bolt
+    - Word of Radiance
+    - Wrathful Smite
+  - Level 2 Spells:
+  - Level 3 Spells:
+  - Level 4 Spells:
+  - Level 5 Spells:
+  - Level 6 Spells:
+  - Level 7 Spells:
+  - Level 8 Spells:
+  - Level 9 Spells:

@@ -182,27 +182,43 @@ export function normalizeDamagePart(part, defaultType = "fire") {
   return result;
 }
 
+function resolveSaveSuccess(onSaveValue, rawParts = [], description = "") {
+  const direct = unwrapFirst(onSaveValue).toLowerCase();
+  if (direct === "half") return "half";
+  if (direct === "none") return "none";
+
+  const partOnSave = unwrapFirst(rawParts?.[0]?.onSave).toLowerCase();
+  if (partOnSave === "half") return "half";
+  if (partOnSave === "none") return "none";
+
+  if (description && /half\s+as\s+much\s+damage|half\s+damage\s+on\s+a\s+successful\s+save/i.test(String(description))) {
+    return "half";
+  }
+  return "none";
+}
+
 /**
  * Normalize a single dnd5e Activity into one of the 4 action primitives:
  * "attack" | "save" | "roll" | "utility".
  * @param {object} act
  * @param {boolean} [allowFlatDC=false]
+ * @param {string} [description=""]
  * @returns {object}
  */
-export function normalizeActivity(act, allowFlatDC = false) {
+export function normalizeActivity(act, allowFlatDC = false, description = "") {
   const id = act?.id || act?._id || "activity";
   const name = act?.name || "";
 
   if (act?.type === "save" || act?.save) {
     const saveAbility = unwrapFirst(act.save?.ability, "dex").toLowerCase() || "dex";
-    const saveSuccess = act.save?.scaling === "half" ? "half" : "none";
+    const rawParts = unwrapCollection(act.damage?.parts);
+    const saveSuccess = resolveSaveSuccess(act.damage?.onSave || act.save?.scaling, rawParts, description);
     const dcCalc = unwrapFirst(act.save?.dc?.calculation).toLowerCase();
     let dc = null;
     if (allowFlatDC && dcCalc === "flat") {
       const rawFlat = Number(act.save?.dc?.formula ?? act.save?.dc?.value);
       if (Number.isFinite(rawFlat) && rawFlat > 0) dc = rawFlat;
     }
-    const rawParts = unwrapCollection(act.damage?.parts);
     const parts = rawParts.map(p => normalizeDamagePart(p, "fire"));
     return { id, name, kind: "save", saveAbility, saveSuccess, dcCalculation: dcCalc, dc, parts };
   }
@@ -305,7 +321,7 @@ export function normalizeSpell(item, actor = null) {
 
   let actions = [];
   if (rawActivities.length > 0) {
-    actions = rawActivities.map(a => normalizeActivity(a, allowFlatDC));
+    actions = rawActivities.map(a => normalizeActivity(a, allowFlatDC, rawDesc));
   } else {
     // Legacy dnd5e fallback (pre-Activities)
     const actionType = String(sys.actionType || "").toLowerCase();
@@ -315,7 +331,7 @@ export function normalizeSpell(item, actor = null) {
 
     if (actionType === "save" || sys.save?.ability) {
       const saveAbility = unwrapFirst(sys.save?.ability, "dex").toLowerCase() || "dex";
-      const saveSuccess = sys.save?.scaling === "half" ? "half" : "none";
+      const saveSuccess = resolveSaveSuccess(sys.damage?.onSave || sys.save?.scaling, [], rawDesc);
       const dcCalc = unwrapFirst(sys.save?.scaling).toLowerCase();
       let dc = null;
       if (allowFlatDC && dcCalc === "flat") {
@@ -335,6 +351,103 @@ export function normalizeSpell(item, actor = null) {
     }
   }
 
+  const primaryAction = actions[0] || { id: "default", name: item.name || "", kind: "utility", parts: [] };
+
+  // Infer semantic intent tags, conditions, and primary category
+  const inferredTags = new Set();
+  const inferredConditions = new Set();
+
+  for (const a of actions) {
+    if (a.kind === "attack") {
+      inferredTags.add("attack");
+      if (a.parts?.length > 0) inferredTags.add("damage");
+    } else if (a.kind === "save") {
+      inferredTags.add("save");
+      if (a.parts?.length > 0) inferredTags.add("damage");
+    } else if (a.kind === "roll") {
+      inferredTags.add(a.subtype || "damage");
+    }
+  }
+
+  for (const eff of unwrapCollection(item.effects)) {
+    for (const st of unwrapArray(eff?.statuses)) {
+      const s = String(st || "").trim().toLowerCase();
+      if (s) inferredConditions.add(s);
+    }
+  }
+
+  if (inferredConditions.size > 0) {
+    inferredTags.add("control");
+  }
+
+  if (
+    !inferredTags.has("damage") &&
+    !inferredTags.has("heal") &&
+    !inferredTags.has("temphp") &&
+    !inferredTags.has("control") &&
+    !inferredTags.has("save") &&
+    !inferredTags.has("attack")
+  ) {
+    const affectsType = unwrapFirst(sys.target?.affects?.type).toLowerCase();
+    if (targetType === "self" || affectsType === "ally") {
+      inferredTags.add("buff");
+    } else {
+      inferredTags.add("utility");
+    }
+  }
+
+  const quirk = getSpellQuirk(item.name);
+  if (Array.isArray(quirk?.tags)) {
+    for (const t of quirk.tags) {
+      const normTag = String(t || "").trim().toLowerCase();
+      if (normTag) inferredTags.add(normTag);
+    }
+  }
+  if (Array.isArray(quirk?.conditions)) {
+    for (const c of quirk.conditions) {
+      const normCond = String(c || "").trim().toLowerCase();
+      if (normCond) inferredConditions.add(normCond);
+    }
+  }
+
+  const tags = Array.from(inferredTags);
+  const conditions = Array.from(inferredConditions);
+
+  let category = quirk?.category ? String(quirk.category).trim().toLowerCase() : "";
+  if (!category) {
+    if (inferredTags.has("heal")) category = "heal";
+    else if (inferredTags.has("temphp")) category = "temphp";
+    else if (inferredTags.has("damage")) category = "damage";
+    else if (inferredTags.has("control")) category = "control";
+    else if (inferredTags.has("debuff")) category = "debuff";
+    else if (inferredTags.has("buff")) category = "buff";
+    else category = "utility";
+  }
+
+  const effectSummary = typeof quirk?.effectSummary === "string" ? quirk.effectSummary : "";
+
+  const isAutoHit = Boolean(quirk?.autoHit);
+  const attackCount = Number(quirk?.attackCount) || 0;
+  const projectileCount = Number(quirk?.projectileCount) || 0;
+  const secondaryTargets = Number(quirk?.secondaryTargets) || 0;
+  const upcastTargets = Number(quirk?.upcastTargets) || 0;
+  const isMultiAttack = !isAutoHit && (Boolean(quirk?.isMultiAttack) || attackCount > 1 || Boolean(quirk?.cantripAttackScaling));
+
+  const rawRiders = Array.isArray(quirk?.riders)
+    ? quirk.riders
+    : (quirk?.rider && typeof quirk.rider === "object" ? [quirk.rider] : []);
+  const riders = rawRiders.filter(r => r && typeof r === "object").map(r => ({
+    trigger: String(r.trigger || "always").toLowerCase(),
+    kind: String(r.kind || (r.saveAbility ? "save" : "effect")).toLowerCase(),
+    ...(r.saveAbility ? { saveAbility: String(r.saveAbility).toLowerCase() } : {}),
+    ...(r.saveSuccess ? { saveSuccess: String(r.saveSuccess).toLowerCase() } : {}),
+    ...(r.formula ? { formula: String(r.formula) } : {}),
+    ...(r.damageType ? { damageType: String(r.damageType).toLowerCase() } : {}),
+    ...(Number(r.upcastDice) > 0 ? { upcastDice: Number(r.upcastDice) } : {}),
+    ...(Array.isArray(r.conditions) ? { conditions: r.conditions.map(c => String(c).toLowerCase()) } : {}),
+    ...(r.effectSummary ? { effectSummary: String(r.effectSummary) } : {})
+  }));
+
   return {
     id: item.id || item._id || "",
     uuid: item.uuid || "",
@@ -343,6 +456,17 @@ export function normalizeSpell(item, actor = null) {
     level,
     school,
     spellcastingAbility,
+    category,
+    tags,
+    conditions,
+    effectSummary,
+    isAutoHit,
+    isMultiAttack,
+    attackCount,
+    projectileCount,
+    secondaryTargets,
+    upcastTargets,
+    riders,
     preparation: {
       mode: prepMode,
       prepared: Boolean(sys.prepared === true || sys.prepared === 1 || sys.preparation?.prepared === true),
@@ -356,7 +480,7 @@ export function normalizeSpell(item, actor = null) {
     summary,
     allowFlatDC,
     actions,
-    primaryAction: actions[0] || { id: "default", name: item.name || "", kind: "utility", parts: [] }
+    primaryAction
   };
 }
 
@@ -574,38 +698,88 @@ export function getAvailableSpellSlots(actor, minLevel = 1) {
  * @param {number} baseLevel - Spell's base level (0 for cantrip)
  * @param {number} castLevel - Slot level cast at
  * @param {number} [actorLevel=1] - Character/CR level for cantrip scaling
- * @returns {{ count: number, die: string, formula: string, bonusDice: number }}
+ * @param {object} [options]
+ * @param {number} [options.stepLevels=1] - Slot levels required per scaling step (e.g. 2 for every 2 levels)
+ * @param {number} [options.flatPerLevel=0] - Flat bonus added per scaling step (e.g. 5 for Aid / False Life)
+ * @returns {{ count: number, die: string, formula: string, bonusDice: number, bonusFlat: number }}
  */
-export function computeUpcastFormula(part, baseLevel, castLevel, actorLevel = 1) {
-  if (!part) return { count: 0, die: "d6", formula: "", bonusDice: 0 };
+export function computeUpcastFormula(part, baseLevel, castLevel, actorLevel = 1, options = {}) {
+  if (!part) return { count: 0, die: "d6", formula: "", bonusDice: 0, bonusFlat: 0 };
 
   let bonusDice = 0;
+  let bonusFlat = 0;
   const baseCount = Number(part.count) || 0;
+  const baseFlat = Number(part.flatBonus) || 0;
+  const stepLevels = Math.max(1, Number(options?.stepLevels) || 1);
+  const flatPerLevel = Number(options?.flatPerLevel) || 0;
 
   if (Number(baseLevel) === 0) {
     // 5e cantrip scaling tiers: 5 (+1), 11 (+2), 17 (+3)
     const lvl = Number(actorLevel) || 1;
     const tier = lvl >= 17 ? 3 : (lvl >= 11 ? 2 : (lvl >= 5 ? 1 : 0));
-    if (tier > 0 && (part.scalingMode === "whole" || part.scalingMode === "cantrip" || part.scalingNumber > 0)) {
+    if (tier > 0 && baseCount > 0 && (part.scalingMode === "whole" || part.scalingMode === "cantrip" || part.scalingNumber > 0)) {
       bonusDice = tier * (part.scalingNumber || 1);
     }
   } else {
     const diff = Math.max(0, (Number(castLevel) || baseLevel) - (Number(baseLevel) || 0));
-    if (diff > 0 && (part.scalingMode === "whole" || part.scalingNumber > 0)) {
-      bonusDice = diff * (part.scalingNumber || 1);
+    const steps = Math.floor(diff / stepLevels);
+    if (steps > 0) {
+      if (baseCount > 0 && (part.scalingMode === "whole" || part.scalingNumber > 0)) {
+        bonusDice = steps * (part.scalingNumber || 1);
+      }
+      if (flatPerLevel !== 0) {
+        bonusFlat = steps * flatPerLevel;
+      }
     }
   }
 
   const count = baseCount + bonusDice;
+  const totalFlat = baseFlat + bonusFlat;
   let formula = part.formula || "";
   if (count > 0 && part.die) {
     const bonusPart = part.addMod
       ? " + @mod"
-      : (part.flatBonus ? ` + ${part.flatBonus}` : "");
+      : (totalFlat ? ` + ${totalFlat}` : "");
     formula = `${count}${part.die}${bonusPart}`;
+  } else if (totalFlat !== 0) {
+    formula = String(totalFlat);
   }
 
-  return { count, die: part.die || "d6", formula, bonusDice };
+  return { count, die: part.die || "d6", formula, bonusDice, bonusFlat };
+}
+
+/**
+ * Resolve non-damage upcast metadata (extra targets & duration thresholds) for a spell at castLevel.
+ * @param {object} normalized - Normalized spell from normalizeSpell
+ * @param {number} castLevel
+ * @returns {{ extraTargets: number, effectiveDuration: string }}
+ */
+export function computeUpcastExtras(normalized, castLevel) {
+  const baseLevel = Number(normalized?.level) || 0;
+  const effectiveCast = Number(castLevel ?? baseLevel) || baseLevel;
+  const quirk = getSpellQuirk(normalized?.name);
+
+  const stepLevels = Math.max(1, Number(quirk?.stepLevels) || 1);
+  const diff = baseLevel > 0 ? Math.max(0, effectiveCast - baseLevel) : 0;
+  const steps = Math.floor(diff / stepLevels);
+
+  const upcastTargets = Number(quirk?.upcastTargets ?? normalized?.upcastTargets) || 0;
+  const extraTargets = steps > 0 && upcastTargets > 0 ? steps * upcastTargets : 0;
+
+  let effectiveDuration = normalized?.duration?.label || "Instantaneous";
+  const durMap = quirk?.durationScaling;
+  if (durMap && typeof durMap === "object") {
+    let bestThreshold = -1;
+    for (const [lvlKey, label] of Object.entries(durMap)) {
+      const thresh = Number(lvlKey);
+      if (Number.isFinite(thresh) && thresh <= effectiveCast && thresh > bestThreshold && label) {
+        bestThreshold = thresh;
+        effectiveDuration = String(label);
+      }
+    }
+  }
+
+  return { extraTargets, effectiveDuration };
 }
 
 /**
@@ -688,10 +862,17 @@ export async function castSpellHybrid(item, {
     ? normalized.actions.find(a => a.id === activityId)
     : null) || normalized.primaryAction;
 
+  const quirk = getSpellQuirk(normalized.name);
+  const upcastOptions = {
+    stepLevels: Number(quirk?.stepLevels) || 1,
+    flatPerLevel: Number(quirk?.flatPerLevel) || 0
+  };
+
   const scaledParts = (targetAction?.parts || []).map(p => ({
     ...p,
-    ...computeUpcastFormula(p, normalized.level, effectiveLevel, actorLevel)
+    ...computeUpcastFormula(p, normalized.level, effectiveLevel, actorLevel, upcastOptions)
   }));
+  const upcastExtras = computeUpcastExtras(normalized, effectiveLevel);
 
   let slotUpdate = null;
   if (consumeSlot && actor && effectiveLevel > 0) {
@@ -707,6 +888,7 @@ export async function castSpellHybrid(item, {
     action: targetAction,
     castLevel: effectiveLevel,
     scaledParts,
+    upcastExtras,
     slotUpdate
   };
 }
@@ -734,7 +916,8 @@ export function setSpellQuirks(map, merge = false) {
   const next = {};
   for (const [k, v] of Object.entries(map || {})) {
     if (v && typeof v === "object") {
-      next[normalizeQuirkKey(k)] = v;
+      const exactKey = String(k || "").toLowerCase().trim();
+      if (exactKey) next[exactKey] = v;
     }
   }
   _spellQuirks = merge ? { ..._spellQuirks, ...next } : next;
@@ -765,10 +948,21 @@ export async function loadSpellQuirks(url) {
 
 /**
  * Look up a spell's quirk entry by exact normalized name or alias.
+ * Checks exact lowercase match (preserving "(Legacy)" etc.) before stripping parentheticals.
  * @param {string} spellName
  * @returns {object|null}
  */
 export function getSpellQuirk(spellName) {
+  const exactKey = String(spellName || "").toLowerCase().trim();
+  if (!exactKey) return null;
+  if (_spellQuirks[exactKey]) return _spellQuirks[exactKey];
+
+  for (const entry of Object.values(_spellQuirks)) {
+    if (Array.isArray(entry?.aliases)) {
+      if (entry.aliases.some(a => String(a || "").toLowerCase().trim() === exactKey)) return entry;
+    }
+  }
+
   const key = normalizeQuirkKey(spellName);
   if (!key) return null;
   if (_spellQuirks[key]) return _spellQuirks[key];
@@ -801,16 +995,29 @@ export function buildQuirkJsonSnippet(spellName, config = {}) {
     "projectileCount",
     "upcastProjectiles",
     "upcastMode",
+    "flatPerLevel",
+    "stepLevels",
+    "durationScaling",
     "projectileLabel",
     "autoHit",
+    "resolutionMethod",
     "ddbDicePerUnit",
     "executionMode",
     "aliases",
+    "explodeCondition",
     "chaosJump",
     "bounceOnDoubles",
     "damageTypeChoices",
     "conditionalDie",
-    "rider"
+    "rider",
+    "riders",
+    "saveCount",
+    "secondaryTargets",
+    "upcastTargets",
+    "category",
+    "tags",
+    "conditions",
+    "effectSummary"
   ];
   for (const k of copyKeys) {
     if (config[k] !== undefined && config[k] !== "" && config[k] !== null) {

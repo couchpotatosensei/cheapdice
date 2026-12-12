@@ -37,6 +37,19 @@ export function registerSettings() {
   registerFeature(SETTINGS.FEATURES.DICE_TRAY, "Dice Tray Copycat", "Adds a dedicated dice tray below the chat input with advantage/disadvantage, modifiers, and recent rolls.");
   registerFeature(SETTINGS.FEATURES.DDB_LISTENER, "D&D Beyond Game Log Listener", "Connects to your D&D Beyond campaign Game Log and renders rolls using Cheap Dice custom chat cards.");
 
+  game.settings.register(MODULE_ID, SETTINGS.FEATURES.WARFARE, {
+    name: "[Feature] Warfare Unit Cards & Builder",
+    hint: "Enables Warfare Unit Actor sheets, drag-and-drop unit components, live stat calculation, and starter compendiums.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false,
+    requiresReload: false,
+    onChange: () => {
+      ui.actors?.render(false);
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // Isekai Smartphone Widget (Optional Prototype — Default Disabled)
   // ---------------------------------------------------------------------------

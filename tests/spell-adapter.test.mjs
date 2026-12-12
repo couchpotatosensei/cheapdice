@@ -19,6 +19,7 @@ import {
   resolveNormalizedSpell,
   getAvailableSpellSlots,
   computeUpcastFormula,
+  computeUpcastExtras,
   computeSlotConsumptionUpdate,
   castSpellHybrid,
   setSpellQuirks,
@@ -375,10 +376,301 @@ describe("Spell Adapter (Quirks JSON & Export)", () => {
       isMultiAttack: true,
       attackCount: 3,
       upcastMode: "extra_projectiles",
-      projectileLabel: "Ray"
+      projectileLabel: "Ray",
+      category: "damage",
+      tags: ["attack", "damage"],
+      effectSummary: "Fires 3 rays of fire"
     }));
     assert.equal(snippet["scorching ray"].itemId, undefined);
     assert.equal(snippet["scorching ray"].projectileLabel, "Ray");
+    assert.equal(snippet["scorching ray"].category, "damage");
+    assert.deepEqual(snippet["scorching ray"].tags, ["attack", "damage"]);
+    assert.equal(snippet["scorching ray"].effectSummary, "Fires 3 rays of fire");
+
+    // Verify enriched spell-quirks.json categories, tags, conditions, and upcast modes
+    assert.equal(getSpellQuirk("Bless")?.category, "buff");
+    assert.equal(getSpellQuirk("Bane")?.category, "debuff");
+    assert.equal(getSpellQuirk("Hold Person")?.category, "control");
+    assert.ok(getSpellQuirk("Hold Person")?.conditions?.includes("paralyzed"));
+    assert.equal(getSpellQuirk("Cure Wounds")?.category, "heal");
+    assert.equal(getSpellQuirk("Magic Missile")?.autoHit, true);
+  });
+
+  it("normalizeSpell infers category, tags, conditions and merges quirk overrides", () => {
+    setSpellQuirks({
+      "bless": {
+        category: "buff",
+        tags: ["buff"],
+        effectSummary: "+1d4 to attack rolls and saving throws"
+      }
+    });
+
+    const blessItem = {
+      id: "bl1",
+      name: "Bless",
+      type: "spell",
+      system: {
+        level: 1,
+        target: { affects: { type: "ally" } },
+        activities: new Map([["util1", { id: "util1", type: "utility" }]])
+      }
+    };
+    const normBless = normalizeSpell(blessItem);
+    assert.equal(normBless.category, "buff");
+    assert.deepEqual(normBless.tags, ["buff"]);
+    assert.equal(normBless.effectSummary, "+1d4 to attack rolls and saving throws");
+
+    const holdItem = {
+      id: "hp1",
+      name: "Custom Hold",
+      type: "spell",
+      effects: [{ statuses: new Set(["paralyzed"]) }],
+      system: {
+        level: 2,
+        activities: new Map([["sav1", { id: "sav1", type: "save", save: { ability: new Set(["wis"]) } }]])
+      }
+    };
+    const normHold = normalizeSpell(holdItem);
+    assert.equal(normHold.category, "control");
+    assert.deepEqual(normHold.conditions, ["paralyzed"]);
+    assert.ok(normHold.tags.includes("save"));
+    assert.ok(normHold.tags.includes("control"));
+  });
+
+  it("separates autoHit projectiles from multi-attack and normalizes rider/riders", () => {
+    setSpellQuirks({
+      "magic missile": {
+        projectileCount: 3,
+        upcastProjectiles: 1,
+        autoHit: true
+      },
+      "scorching ray": {
+        isMultiAttack: true,
+        attackCount: 3,
+        upcastAttacks: 1
+      },
+      "chain lightning": {
+        secondaryTargets: 3,
+        upcastTargets: 1
+      },
+      "legacy rider spell": {
+        rider: { saveAbility: "dex", saveSuccess: "none", formula: "2d6", damageType: "cold" }
+      },
+      "multi rider spell": {
+        riders: [
+          { trigger: "on_hit", kind: "save", saveAbility: "con", conditions: ["poisoned"] },
+          { trigger: "on_hit", kind: "heal", effectSummary: "Regain half HP" }
+        ]
+      }
+    });
+
+    const mm = normalizeSpell({ id: "mm", name: "Magic Missile", type: "spell", system: { level: 1 } });
+    assert.equal(mm.isAutoHit, true);
+    assert.equal(mm.isMultiAttack, false);
+    assert.equal(mm.projectileCount, 3);
+
+    const sr = normalizeSpell({ id: "sr", name: "Scorching Ray", type: "spell", system: { level: 2 } });
+    assert.equal(sr.isAutoHit, false);
+    assert.equal(sr.isMultiAttack, true);
+    assert.equal(sr.attackCount, 3);
+
+    const cl = normalizeSpell({ id: "cl", name: "Chain Lightning", type: "spell", system: { level: 6 } });
+    assert.equal(cl.secondaryTargets, 3);
+    assert.equal(cl.upcastTargets, 1);
+
+    const leg = normalizeSpell({ id: "lr", name: "Legacy Rider Spell", type: "spell", system: { level: 1 } });
+    assert.equal(leg.riders.length, 1);
+    assert.equal(leg.riders[0].trigger, "always");
+    assert.equal(leg.riders[0].kind, "save");
+    assert.equal(leg.riders[0].saveAbility, "dex");
+
+    const mul = normalizeSpell({ id: "mr", name: "Multi Rider Spell", type: "spell", system: { level: 1 } });
+    assert.equal(mul.riders.length, 2);
+    assert.deepEqual(mul.riders[0].conditions, ["poisoned"]);
+    assert.equal(mul.riders[1].kind, "heal");
+
+    const snippet = JSON.parse(buildQuirkJsonSnippet("Chain Lightning", {
+      secondaryTargets: 3,
+      upcastTargets: 1,
+      riders: [{ trigger: "always", kind: "save", saveAbility: "dex" }]
+    }));
+    assert.equal(snippet["chain lightning"].secondaryTargets, 3);
+    assert.equal(snippet["chain lightning"].upcastTargets, 1);
+    assert.equal(snippet["chain lightning"].riders.length, 1);
+  });
+
+  it("supports flatPerLevel, stepLevels, extraTargets, and durationScaling upcasting", async () => {
+    // 1. Flat-only (Aid): count=0 even with scalingMode="whole" must not add phantom dice
+    const aidPart = { count: 0, die: "d6", formula: "5", scalingMode: "whole", scalingNumber: 1, addMod: false, flatBonus: 5 };
+    const aidRes = computeUpcastFormula(aidPart, 2, 4, 5, { flatPerLevel: 5 });
+    assert.equal(aidRes.count, 0);
+    assert.equal(aidRes.bonusDice, 0);
+    assert.equal(aidRes.bonusFlat, 10);
+    assert.equal(aidRes.formula, "15");
+
+    // 2. Dice + flat (False Life): scales flatBonus without adding dice
+    const falseLifePart = { count: 1, die: "d4", formula: "1d4 + 4", scalingMode: "", scalingNumber: 0, addMod: false, flatBonus: 4 };
+    const flRes = computeUpcastFormula(falseLifePart, 1, 3, 5, { flatPerLevel: 5 });
+    assert.equal(flRes.formula, "1d4 + 14");
+
+    // 3. Stepwise every 2 levels (Spiritual Weapon)
+    const swPart = { count: 1, die: "d8", formula: "1d8", scalingMode: "whole", scalingNumber: 1, addMod: true, flatBonus: 0 };
+    assert.equal(computeUpcastFormula(swPart, 2, 3, 5, { stepLevels: 2 }).formula, "1d8 + @mod");
+    assert.equal(computeUpcastFormula(swPart, 2, 4, 5, { stepLevels: 2 }).formula, "2d8 + @mod");
+
+    // 4. computeUpcastExtras + castSpellHybrid integration
+    setSpellQuirks({
+      "bless": { upcastTargets: 1 },
+      "hex": { durationScaling: { "3": "8 hours", "5": "24 hours" } },
+      "aid": { upcastMode: "flat_bonus", flatPerLevel: 5 }
+    });
+
+    const bless = { id: "b1", name: "Bless", type: "spell", system: { level: 1, duration: { value: 1, units: "minute" } } };
+    const blessCast = await castSpellHybrid(bless, { castLevel: 3 });
+    assert.equal(blessCast.upcastExtras.extraTargets, 2);
+
+    const hex = { id: "h1", name: "Hex", type: "spell", system: { level: 1, duration: { value: 1, units: "hour" } } };
+    assert.equal(computeUpcastExtras(normalizeSpell(hex), 2).effectiveDuration, "1 hour");
+    assert.equal(computeUpcastExtras(normalizeSpell(hex), 3).effectiveDuration, "8 hours");
+    assert.equal(computeUpcastExtras(normalizeSpell(hex), 5).effectiveDuration, "24 hours");
+
+    const aid = {
+      id: "a1",
+      name: "Aid",
+      type: "spell",
+      system: {
+        level: 2,
+        activities: new Map([["h1", { id: "h1", type: "heal", healing: { bonus: "5", types: new Set(["healing"]) } }]])
+      }
+    };
+    const aidCast = await castSpellHybrid(aid, { castLevel: 4 });
+    assert.equal(aidCast.scaledParts[0].formula, "15");
+
+    const snippet = JSON.parse(buildQuirkJsonSnippet("Hex", {
+      flatPerLevel: 5,
+      stepLevels: 2,
+      durationScaling: { "3": "8 hours" }
+    }));
+    assert.equal(snippet.hex.flatPerLevel, 5);
+    assert.equal(snippet.hex.stepLevels, 2);
+    assert.deepEqual(snippet.hex.durationScaling, { "3": "8 hours" });
+  });
+
+  it("verifies iconic 5e/2024 edge-case spells in data/spell-quirks.json", () => {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const quirksPath = path.resolve(__dirname, "../data/spell-quirks.json");
+    const quirksData = JSON.parse(fs.readFileSync(quirksPath, "utf8"));
+    setSpellQuirks(quirksData);
+
+    const bless = getSpellQuirk("Bless");
+    assert.equal(bless.category, "buff");
+    assert.equal(bless.upcastTargets, 1);
+    assert.ok(bless.effectSummary.includes("+1d4"));
+
+    const bane = getSpellQuirk("Bane");
+    assert.equal(bane.category, "debuff");
+    assert.equal(bane.upcastTargets, 1);
+    assert.ok(bane.effectSummary.includes("-1d4"));
+
+    const hold = getSpellQuirk("Hold Person");
+    assert.equal(hold.category, "control");
+    assert.ok(hold.conditions.includes("paralyzed"));
+    assert.equal(hold.upcastTargets, 1);
+    assert.ok(hold.effectSummary.includes("Paralyzed"));
+
+    const aid = getSpellQuirk("Aid");
+    assert.equal(aid.upcastMode, "flat_bonus");
+    assert.equal(aid.flatPerLevel, 5);
+    assert.ok(aid.effectSummary.includes("+5"));
+
+    const aoa = getSpellQuirk("Armor of Agathys");
+    assert.equal(aoa.upcastMode, "flat_bonus");
+    assert.equal(aoa.flatPerLevel, 5);
+    assert.ok(aoa.effectSummary.includes("temp HP"));
+
+    const sw = getSpellQuirk("Spiritual Weapon");
+    assert.equal(sw.stepLevels, 2);
+
+    const vt = getSpellQuirk("Vampiric Touch");
+    assert.equal(vt.riders?.[0]?.trigger, "on_hit");
+    assert.equal(vt.riders?.[0]?.kind, "heal");
+
+    const cl = getSpellQuirk("Chain Lightning");
+    assert.equal(cl.secondaryTargets, 3);
+    assert.equal(cl.upcastTargets, 1);
+
+    const cs = getSpellQuirk("Counterspell");
+    assert.ok(cs.effectSummary.includes("2024: CON save"));
+  });
+
+  it("normalizeSpell detects saveSuccess half from parts[0].onSave or description when unset, without overriding explicit none", () => {
+    const fireballPartOnSave = {
+      id: "fb-part",
+      name: "Fireball",
+      type: "spell",
+      system: {
+        level: 3,
+        activities: new Map([
+          [
+            "s1",
+            {
+              id: "s1",
+              type: "save",
+              save: { ability: new Set(["dex"]) },
+              damage: { parts: [{ number: 8, denomination: 6, types: new Set(["fire"]), onSave: "half" }] }
+            }
+          ]
+        ])
+      }
+    };
+    const normPart = normalizeSpell(fireballPartOnSave);
+    assert.equal(normPart.actions[0].saveSuccess, "half");
+
+    const fireballDescFallback = {
+      id: "fb-desc",
+      name: "Fireball",
+      type: "spell",
+      system: {
+        level: 3,
+        description: { value: "<p>A target takes 8d6 fire damage on a failed save, or half as much damage on a successful one.</p>" },
+        activities: new Map([
+          [
+            "s1",
+            {
+              id: "s1",
+              type: "save",
+              save: { ability: new Set(["dex"]) },
+              damage: { parts: [{ number: 8, denomination: 6, types: new Set(["fire"]) }] }
+            }
+          ]
+        ])
+      }
+    };
+    const normDesc = normalizeSpell(fireballDescFallback);
+    assert.equal(normDesc.actions[0].saveSuccess, "half");
+
+    const explicitNone = {
+      id: "sf-none",
+      name: "Sacred Flame",
+      type: "spell",
+      system: {
+        level: 0,
+        description: { value: "<p>Even if someone wrote half as much damage here, explicit none wins.</p>" },
+        activities: new Map([
+          [
+            "s1",
+            {
+              id: "s1",
+              type: "save",
+              save: { ability: new Set(["dex"]) },
+              damage: { onSave: "none", parts: [{ number: 1, denomination: 8, types: new Set(["radiant"]) }] }
+            }
+          ]
+        ])
+      }
+    };
+    const normNone = normalizeSpell(explicitNone);
+    assert.equal(normNone.actions[0].saveSuccess, "none");
   });
 });
 

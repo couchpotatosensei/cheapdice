@@ -1,7 +1,8 @@
 import { MODULE_ID, SETTINGS, FLAGS } from "../src/constants.js";
 import { getButtonInfo, runHudButtonSlot, sendHudSummaryWhisper } from "./token-hud.js";
-import { getActorSpellBonuses, getActorToolEntries, resolveToolCheckData } from "./socket-handlers.js";
-import { normalizeSpell, getSpellQuirk, loadSpellQuirks } from "./spell-adapter.js";
+import { computeHpApplication, getActorSpellBonuses, getActorToolEntries, resolveToolCheckData, triggerSequencerAnimation } from "./socket-handlers.js";
+import { normalizeSpell, getSpellQuirk, loadSpellQuirks, hasProp } from "./spell-adapter.js";
+import { applySpellBuffOnActor, buildSpellBuffButtonHtml, clearLongRestSpellBuffs, clearTurnStartSpellBuffs, findExistingSpellBuffEffect, getSpellBuffConfig, toggleSpellBuffOnActor } from "./spell-buffs.js";
 
 if (typeof window !== "undefined") {
   loadSpellQuirks();
@@ -123,6 +124,174 @@ export function applySpellInspectorDraft(container, draft) {
       chargeToggleEl.checked = false;
     }
   }
+}
+
+/**
+ * Resolve canonical spell metadata for inspector and chat badges,
+ * falling back to the underlying Foundry Item when older saved configs omit fields.
+ * @param {object} spell
+ * @param {object|null} [actor=null]
+ * @returns {object}
+ */
+export function resolveSpellBadgeMetadata(spell, actor = null) {
+  const sp = spell || {};
+  const item = (sp.itemId ? actor?.items?.get?.(sp.itemId) : null)
+    || (sp.spellName ? actor?.items?.getName?.(sp.spellName) : null)
+    || null;
+  const sys = item?.system || {};
+  const props = sys.properties;
+  const sysComps = sys.components || {};
+
+  const baseLevel = Number(sp.baseLevel ?? sys.level) || 0;
+  const levelTag = baseLevel === 0 ? "Cantrip" : `Level ${baseLevel}`;
+
+  let castingTime = sp.castingTime || "";
+  if (!castingTime && sys.activation?.cost) {
+    castingTime = `${sys.activation.cost} ${sys.activation.type || "Action"}`;
+  }
+
+  let range = sp.range || "";
+  if (!range && sys.range) {
+    range = sys.range.value ? `${sys.range.value} ${sys.range.units || "ft"}` : (sys.range.units || "");
+  }
+
+  let duration = sp.effectiveDuration || sp.duration || "";
+  if (!duration && sys.duration) {
+    duration = sys.duration.value
+      ? `${sys.duration.value} ${sys.duration.units || ""}`.trim()
+      : (sys.duration.units || "");
+  }
+
+  const concentration = Boolean(
+    sp.concentration ||
+    hasProp(props, "concentration") ||
+    sysComps.concentration
+  );
+
+  const ritual = Boolean(
+    sp.ritual ||
+    hasProp(props, "ritual") ||
+    sysComps.ritual
+  );
+
+  const v = Boolean(sp.components?.v || hasProp(props, "vocal") || sysComps.vocal);
+  const s = Boolean(sp.components?.s || hasProp(props, "somatic") || sysComps.somatic);
+  const m = Boolean(sp.components?.m || hasProp(props, "material") || sysComps.material);
+  const costly = Boolean(sp.components?.costly || sys.materials?.cost || sys.materials?.consumed);
+
+  const compList = [];
+  if (v) compList.push("V");
+  if (s) compList.push("S");
+  if (m) compList.push(costly ? "M*" : "M");
+  const compTag = compList.length > 0 ? `Comp: ${compList.join(",")}` : "";
+
+  let targetLabel = "Creature(s)";
+  const targetType = sp.targetType || "";
+  const areaShape = sp.areaShape || "";
+  const areaSize = sp.areaSize || "";
+  if (targetType === "self") targetLabel = "Self";
+  else if (targetType === "point") targetLabel = "Point in Space";
+  else if (targetType === "object") targetLabel = "Object(s)";
+  else if (targetType === "creature_object") targetLabel = "Creature/Object";
+  else if (targetType === "area") {
+    const shape = areaShape ? areaShape.charAt(0).toUpperCase() + areaShape.slice(1) : "Area";
+    targetLabel = areaSize ? `${shape} (${areaSize})` : shape;
+  }
+
+  return {
+    baseLevel,
+    levelTag,
+    castingTime,
+    range,
+    duration,
+    durTag: duration ? `Dur: ${duration}` : "",
+    targetTag: `Target: ${targetLabel}`,
+    concentration,
+    ritual,
+    compTag
+  };
+}
+
+/**
+ * Build badge labels for the `#inspector-spell` panel and spell list cards.
+ * @param {object} cfg
+ * @param {object|null} [actor=null]
+ * @returns {string[]}
+ */
+export function buildSpellInspectorTags(cfg, actor = null) {
+  const meta = resolveSpellBadgeMetadata(cfg, actor);
+  const tags = [];
+  if (meta.castingTime) tags.push(meta.castingTime);
+  if (meta.range) tags.push(meta.range);
+  if (meta.durTag) tags.push(meta.durTag);
+  if (meta.compTag) tags.push(meta.compTag);
+  if (cfg?.extraTargets > 0) tags.push(`+${cfg.extraTargets} Targets`);
+  if (meta.concentration) tags.push("Concentration");
+  if (meta.ritual) tags.push("Ritual");
+  if (Array.isArray(cfg?.conditions)) {
+    for (const cond of cfg.conditions) {
+      if (cond) tags.push(String(cond).charAt(0).toUpperCase() + String(cond).slice(1));
+    }
+  }
+  return tags;
+}
+
+/**
+ * Build badge labels for the "Send Spell Description to Chat" card,
+ * matching the cast-card badge set with base level and no slot deduction.
+ * @param {object} spell
+ * @param {object|null} [actor=null]
+ * @param {string[]} [extraTags=[]]
+ * @returns {string[]}
+ */
+export function buildSpellDescriptionChatTags(spell, actor = null, extraTags = []) {
+  const meta = resolveSpellBadgeMetadata(spell, actor);
+  const tags = [meta.levelTag];
+  if (meta.castingTime) tags.push(meta.castingTime);
+  if (meta.range) tags.push(meta.range);
+  tags.push(meta.targetTag);
+  if (meta.durTag) tags.push(meta.durTag);
+  if (meta.concentration) tags.push("Concentration");
+  if (meta.ritual) tags.push("Ritual");
+  if (meta.compTag) tags.push(meta.compTag);
+
+  for (const t of extraTags) {
+    if (t && !tags.includes(t)) tags.push(t);
+  }
+  return tags;
+}
+
+/**
+ * Render a single spell badge span with consistent semantic styling.
+ * @param {string} tag
+ * @param {{ variant?: "inspector" | "chat" }} [options]
+ * @returns {string}
+ */
+export function renderSpellBadgeHtml(tag, { variant = "chat" } = {}) {
+  const isConc = tag === "Concentration";
+  const isRitual = tag === "Ritual";
+  const isSlot = tag.startsWith("Slot:");
+
+  if (variant === "inspector") {
+    const bg = isConc
+      ? "rgba(163, 72, 72, 0.14)"
+      : (isRitual ? "rgba(13, 148, 136, 0.14)" : "rgba(114, 137, 218, 0.15)");
+    const border = isConc
+      ? "rgba(163, 72, 72, 0.35)"
+      : (isRitual ? "rgba(13, 148, 136, 0.38)" : "rgba(114, 137, 218, 0.3)");
+    const color = isConc ? "#a34848" : (isRitual ? "#0f766e" : "#4b5d88");
+    const weight = (isConc || isRitual) ? "font-weight: 700;" : "";
+    return `<span style="background: ${bg}; border: 1px solid ${border}; border-radius: 2px; padding: 1px 4px; font-size: 0.7em; ${weight} color: ${color};">${tag}</span>`;
+  }
+
+  const bg = isConc
+    ? "rgba(163, 72, 72, 0.15)"
+    : (isRitual ? "rgba(13, 148, 136, 0.14)" : (isSlot ? "rgba(43, 116, 137, 0.15)" : "rgba(114, 137, 218, 0.18)"));
+  const border = isConc
+    ? "rgba(163, 72, 72, 0.4)"
+    : (isRitual ? "rgba(13, 148, 136, 0.4)" : (isSlot ? "rgba(43, 116, 137, 0.4)" : "rgba(114, 137, 218, 0.4)"));
+  const color = isConc ? "#a34848" : (isRitual ? "#0f766e" : (isSlot ? "#235d6e" : "#4b5d88"));
+  return `<span style="display: inline-block; background: ${bg}; border: 1px solid ${border}; border-radius: 3px; padding: 1px 5px; font-size: 0.75em; font-weight: 600; color: ${color};">${tag}</span>`;
 }
 
 export const DEFAULT_SPELL_DAMAGE_TYPE_CHOICES = [
@@ -492,7 +661,7 @@ export function buildSpellConfigFromItem(item, actor) {
 
   let resolutionMethod = "other";
   let saveAbility = "dex";
-  let saveSuccess = "half";
+  let saveSuccess = "none";
   let fixedSaveDC = null;
 
   if (saveAct) {
@@ -504,7 +673,13 @@ export function buildSpellConfigFromItem(item, actor) {
     resolutionMethod = healAct.subtype === "temphp" ? "temp_hp" : "heal";
   } else if (attackAct || item.hasAttack || ["msak", "rsak", "mwak", "rwak"].includes(sys.actionType)) {
     resolutionMethod = "attack";
+  } else if (damageAct) {
+    resolutionMethod = "damage";
   }
+
+  const quirk = getSpellQuirk(item.name);
+  if (quirk?.resolutionMethod) resolutionMethod = String(quirk.resolutionMethod).trim().toLowerCase();
+  if (quirk?.autoHit) resolutionMethod = "auto";
 
   let primaryDmgAct = null;
   if (resolutionMethod === "save") {
@@ -539,7 +714,6 @@ export function buildSpellConfigFromItem(item, actor) {
   let upcastProjectiles = 1;
   let chaosJump = false;
 
-  const quirk = getSpellQuirk(item.name);
   if (quirk) {
     if (quirk.isMultiAttack !== undefined) isMultiAttack = Boolean(quirk.isMultiAttack);
     if (quirk.attackCount !== undefined) attackCount = Number(quirk.attackCount) || 1;
@@ -597,6 +771,7 @@ export function buildSpellConfigFromItem(item, actor) {
     range: norm.range.label,
     duration: norm.duration.label,
     concentration: norm.components.concentration,
+    ritual: Boolean(norm.components?.ritual),
     targetType: norm.target.type,
     areaShape: norm.target.shape,
     areaSize: norm.target.size,
@@ -606,10 +781,10 @@ export function buildSpellConfigFromItem(item, actor) {
     damageDieSize,
     extraDiceFormula: "",
     upcastDiceFormula,
-    damageMode: "static",
+    damageMode: quirk?.damageMode || (chaosJump ? "chaos" : (Array.isArray(quirk?.damageTypeChoices) && quirk.damageTypeChoices.length > 0 ? "choice" : "static")),
     damageType,
     flatDamageBonus,
-    explodeCondition: "",
+    explodeCondition: quirk?.explodeCondition || "",
     chaosJump,
     upcastMode: quirk?.upcastMode || "",
     projectileLabel: quirk?.projectileLabel || "",
@@ -620,6 +795,16 @@ export function buildSpellConfigFromItem(item, actor) {
     ...(quirk?.damageTypeChoices ? { damageTypeChoices: quirk.damageTypeChoices } : {}),
     ...(quirk?.conditionalDie ? { conditionalDie: quirk.conditionalDie } : {}),
     ...(quirk?.rider ? { rider: quirk.rider } : {}),
+    category: norm.category || "utility",
+    tags: norm.tags || [],
+    conditions: norm.conditions || [],
+    effectSummary: norm.effectSummary || "",
+    riders: norm.riders || [],
+    secondaryTargets: norm.secondaryTargets || 0,
+    upcastTargets: norm.upcastTargets || 0,
+    stepLevels: Number(quirk?.stepLevels) || 1,
+    flatPerLevel: Number(quirk?.flatPerLevel) || 0,
+    durationScaling: quirk?.durationScaling || null,
     CRIT_THRESHOLD: 20,
     attackModifier: 0,
     isCantripScale,
@@ -632,6 +817,101 @@ export function buildSpellConfigFromItem(item, actor) {
       description: norm.components.materialDesc
     }
   };
+}
+
+function scaleSpellDiceFormula(formula, factor) {
+  if (!formula) return "";
+  const cleaned = String(formula).replace(/[()]/g, "").trim();
+  if (!isNaN(Number(cleaned))) {
+    return String(Number(cleaned) * factor);
+  }
+  return cleaned.replace(/(\d*)([dD]\d+)/g, (match, count, die) => {
+    const c = parseInt(count, 10) || 1;
+    return `${c * factor}${die}`;
+  });
+}
+
+/**
+ * Compute an upcast-adjusted copy of a spell config for a given castLevel and actor.
+ * Supports multi-projectile, multi-attack, flatPerLevel, stepLevels, upcastTargets, and durationScaling.
+ * @param {object} baseConfig
+ * @param {number|undefined} castLevel
+ * @param {object|null} [actor=null]
+ * @returns {{ cfg: object, extraLevels: number }}
+ */
+export function applySpellUpcastToConfig(baseConfig, castLevel, actor = null) {
+  const cloneFn = globalThis.foundry?.utils?.duplicate || ((o) => JSON.parse(JSON.stringify(o)));
+  const cfg = cloneFn(baseConfig);
+  const baseLvl = Number(cfg.baseLevel) || 0;
+  const currentCastLvl = castLevel !== undefined ? Number(castLevel) : baseLvl;
+  const extraLevels = (baseLvl > 0 && currentCastLvl > baseLvl) ? (currentCastLvl - baseLvl) : 0;
+  cfg.castLevel = currentCastLvl;
+
+  const stepLevels = Math.max(1, Number(cfg.stepLevels) || 1);
+  const steps = Math.floor(extraLevels / stepLevels);
+
+  if (cfg.resolutionMethod === "auto") {
+    const baseProjectiles = Number(cfg.projectileCount) || 3;
+    const upcastStep = Number(cfg.upcastProjectiles) || 1;
+    cfg.effectiveProjectiles = baseProjectiles + (extraLevels * upcastStep);
+  } else if (cfg.resolutionMethod === "attack" && cfg.isMultiAttack) {
+    let baseCount = Number(cfg.attackCount) || 1;
+    if (cfg.cantripAttackScaling && baseLvl === 0) {
+      const charLvl = actor?.system?.details?.level ?? 1;
+      if (charLvl >= 17) baseCount = 4;
+      else if (charLvl >= 11) baseCount = 3;
+      else if (charLvl >= 5) baseCount = 2;
+      else baseCount = 1;
+    }
+    const upcastAtkStep = Number(cfg.upcastAttacks) || 0;
+    cfg.effectiveAttacks = baseCount + (extraLevels * upcastAtkStep);
+  } else if (steps > 0) {
+    if (cfg.upcastMode !== "rider_dice") {
+      if (Number(cfg.flatPerLevel) !== 0) {
+        cfg.flatDamageBonus = (Number(cfg.flatDamageBonus) || 0) + (steps * Number(cfg.flatPerLevel));
+      } else if (cfg.upcastDiceFormula) {
+        const scaledUpcast = scaleSpellDiceFormula(cfg.upcastDiceFormula, steps);
+        if (!isNaN(Number(scaledUpcast))) {
+          cfg.flatDamageBonus = (Number(cfg.flatDamageBonus) || 0) + Number(scaledUpcast);
+        } else if (cfg.extraDiceFormula) {
+          cfg.extraDiceFormula = `${cfg.extraDiceFormula} + ${scaledUpcast}`;
+        } else {
+          cfg.extraDiceFormula = scaledUpcast;
+        }
+      } else if (Number(cfg.damageDiceCount) > 0) {
+        cfg.damageDiceCount = Number(cfg.damageDiceCount) + steps;
+      }
+    }
+    if (Array.isArray(cfg.riders)) {
+      cfg.riders = cfg.riders.map(r => {
+        const riderUpcast = Number(r?.upcastDice) || 0;
+        if (!r || riderUpcast <= 0 || !r.formula) return r;
+        const match = String(r.formula).trim().match(/^(\d+)(d\d+)(.*)$/i);
+        if (!match) return r;
+        const newCount = (parseInt(match[1], 10) || 0) + (steps * riderUpcast);
+        return { ...r, formula: `${newCount}${match[2]}${match[3]}` };
+      });
+    }
+  }
+
+  cfg.extraTargets = steps > 0 && Number(cfg.upcastTargets) > 0
+    ? steps * Number(cfg.upcastTargets)
+    : 0;
+
+  let effectiveDuration = cfg.duration || "Instant";
+  if (cfg.durationScaling && typeof cfg.durationScaling === "object") {
+    let bestThreshold = -1;
+    for (const [lvlKey, label] of Object.entries(cfg.durationScaling)) {
+      const thresh = Number(lvlKey);
+      if (Number.isFinite(thresh) && thresh <= currentCastLvl && thresh > bestThreshold && label) {
+        bestThreshold = thresh;
+        effectiveDuration = String(label);
+      }
+    }
+  }
+  cfg.effectiveDuration = effectiveDuration;
+
+  return { cfg, extraLevels };
 }
 
 /**
@@ -776,15 +1056,29 @@ export async function syncSpellsWithSheet(actor, { promptUser = true } = {}) {
     return cfg;
   };
 
-  // Determine spells to add or update
+  // Determine spells to add or update (two-pass matching prevents renamed-item ID collisions)
   const toAdd = [];
   const toUpdate = [];
+  const claimedExistingKeys = new Set();
+  const unmatchedGroups = [];
 
   for (const [spName, itemsGroup] of groupedByName.entries()) {
-    const existingKey = Object.keys(currentSpells).find(k => k === spName || itemsGroup.some(sp => currentSpells[k]?.itemId === sp.id));
+    if (Object.prototype.hasOwnProperty.call(currentSpells, spName)) {
+      claimedExistingKeys.add(spName);
+      toUpdate.push({ key: spName, item: itemsGroup[0], itemsGroup });
+    } else {
+      unmatchedGroups.push([spName, itemsGroup]);
+    }
+  }
+
+  for (const [spName, itemsGroup] of unmatchedGroups) {
+    const existingKey = Object.keys(currentSpells).find(
+      k => !claimedExistingKeys.has(k) && itemsGroup.some(sp => currentSpells[k]?.itemId === sp.id)
+    );
     if (!existingKey) {
       toAdd.push({ key: spName, item: itemsGroup[0], itemsGroup });
     } else {
+      claimedExistingKeys.add(existingKey);
       toUpdate.push({ key: existingKey, item: itemsGroup[0], itemsGroup });
     }
   }
@@ -803,12 +1097,16 @@ export async function syncSpellsWithSheet(actor, { promptUser = true } = {}) {
     let updatedAny = false;
     for (const { key, itemsGroup } of toUpdate) {
       if (currentSpells[key]?.isCustomEdited) continue;
-      const freshCfg = buildMergedConfigForGroup(itemsGroup);
-      if (freshCfg) {
-        // Preserve user state (favorites, custom assignments)
-        freshCfg.isFavorite = currentSpells[key]?.isFavorite ?? false;
-        currentSpells[key] = freshCfg;
-        updatedAny = true;
+      try {
+        const freshCfg = buildMergedConfigForGroup(itemsGroup);
+        if (freshCfg) {
+          // Preserve user state (favorites, custom assignments)
+          freshCfg.isFavorite = currentSpells[key]?.isFavorite ?? false;
+          currentSpells[key] = freshCfg;
+          updatedAny = true;
+        }
+      } catch (err) {
+        console.warn(`[Dice Stuff] Skipping spell "${key}" during refresh:`, err);
       }
     }
 
@@ -827,7 +1125,7 @@ export async function syncSpellsWithSheet(actor, { promptUser = true } = {}) {
           <div style="font-weight: bold; font-size: 0.85em; color: #2e7d32; margin-bottom: 4px;">
             <i class="fas fa-plus-circle"></i> Spells to Add (${toAdd.length}):
           </div>
-          <ul style="margin: 0; padding-left: 18px; font-size: 0.82em; color: #333;">
+          <ul style="margin: 0; padding: 6px 8px 6px 24px; max-height: 220px; overflow-y: auto; border: 1px solid #e0e0e0; border-radius: 4px; font-size: 0.82em; color: #333;">
             ${toAdd.map(({ item: s, key }) => `<li><strong>${key}</strong> <span style="color: #666;">(Level ${s.system.level ?? 0})</span></li>`).join("")}
           </ul>
         </div>`
@@ -838,7 +1136,7 @@ export async function syncSpellsWithSheet(actor, { promptUser = true } = {}) {
           <div style="font-weight: bold; font-size: 0.85em; color: #c62828; margin-bottom: 4px;">
             <i class="fas fa-minus-circle"></i> Spells to Remove (${toRemove.length}):
           </div>
-          <ul style="margin: 0; padding-left: 18px; font-size: 0.82em; color: #333;">
+          <ul style="margin: 0; padding: 6px 8px 6px 24px; max-height: 220px; overflow-y: auto; border: 1px solid #e0e0e0; border-radius: 4px; font-size: 0.82em; color: #333;">
             ${toRemove.map(name => `<li><strong>${name}</strong> <span style="color: #888;">(no longer on sheet)</span></li>`).join("")}
           </ul>
           <div style="font-size: 0.72em; color: #888; font-style: italic; margin-top: 2px;">
@@ -886,19 +1184,27 @@ export async function syncSpellsWithSheet(actor, { promptUser = true } = {}) {
 
   // Apply additions
   for (const { key, itemsGroup } of toAdd) {
-    const cfg = buildMergedConfigForGroup(itemsGroup);
-    if (cfg) {
-      currentSpells[key] = cfg;
+    try {
+      const cfg = buildMergedConfigForGroup(itemsGroup);
+      if (cfg) {
+        currentSpells[key] = cfg;
+      }
+    } catch (err) {
+      console.warn(`[Dice Stuff] Skipping spell "${key}" during sync add:`, err);
     }
   }
 
   // Also refresh definitions for existing spells while preserving favorite status
   for (const { key, itemsGroup } of toUpdate) {
     if (currentSpells[key]?.isCustomEdited) continue;
-    const freshCfg = buildMergedConfigForGroup(itemsGroup);
-    if (freshCfg) {
-      freshCfg.isFavorite = currentSpells[key]?.isFavorite ?? false;
-      currentSpells[key] = freshCfg;
+    try {
+      const freshCfg = buildMergedConfigForGroup(itemsGroup);
+      if (freshCfg) {
+        freshCfg.isFavorite = currentSpells[key]?.isFavorite ?? false;
+        currentSpells[key] = freshCfg;
+      }
+    } catch (err) {
+      console.warn(`[Dice Stuff] Skipping spell "${key}" during sync update:`, err);
     }
   }
 
@@ -972,6 +1278,103 @@ export function initCustomRolls() {
     ? "renderChatMessageHTML"
     : "renderChatMessage";
 
+  if (!window._cheapdiceControlTokenHpHookBound) {
+    window._cheapdiceControlTokenHpHookBound = true;
+    const refreshChatActionButtons = () => {
+      queueMicrotask(() => {
+        document.querySelectorAll(".cheapdice-spell-apply-hp-btn, .cheapdice-spell-buff-btn").forEach((btn) => {
+          btn._cheapdiceRefreshVisual?.();
+        });
+      });
+    };
+    Hooks.on("controlToken", refreshChatActionButtons);
+    Hooks.on("targetToken", refreshChatActionButtons);
+  }
+
+  if (!window._cheapdiceLongRestBuffHookBound) {
+    window._cheapdiceLongRestBuffHookBound = true;
+    Hooks.on("dnd5e.restCompleted", async (actor, result) => {
+      if (!result?.longRest || !actor) return;
+      if (!game.user?.isGM && !actor.isOwner) return;
+      await clearLongRestSpellBuffs(actor);
+    });
+  }
+
+  if (!window._cheapdiceTurnBuffHookBound) {
+    window._cheapdiceTurnBuffHookBound = true;
+    const shouldHandleTurnCleanup = (actor) => {
+      const activeGM = game.users?.activeGM;
+      if (activeGM) return activeGM.id === game.user?.id;
+      return Boolean(game.user?.isGM || actor?.isOwner);
+    };
+
+    Hooks.on("updateCombat", (combat, changed) => {
+      if (!combat?.started) return;
+      if (changed?.turn === undefined && changed?.round === undefined) return;
+      const actor = combat.combatant?.actor;
+      if (!actor || !shouldHandleTurnCleanup(actor)) return;
+      setTimeout(() => {
+        clearTurnStartSpellBuffs(actor).catch((err) => {
+          console.warn("[CustomRolls] Failed to clear turn-start spell buffs:", err);
+        });
+      }, 50);
+    });
+
+    Hooks.on("deleteCombat", async (combat) => {
+      const combatants = combat?.combatants || [];
+      for (const combatant of combatants) {
+        const actor = combatant?.actor;
+        if (!actor || !shouldHandleTurnCleanup(actor)) continue;
+        await clearTurnStartSpellBuffs(actor);
+      }
+    });
+  }
+
+  if (!window._cheapdiceNativeBuffHookBound) {
+    window._cheapdiceNativeBuffHookBound = true;
+    Hooks.on("createChatMessage", async (message) => {
+      if (!message) return;
+      const authorId = message.author?.id || message.user?.id;
+      if (authorId && game.user?.id && authorId !== game.user.id) return;
+      if (message.flags?.[MODULE_ID]?.ddbRoll || message.flags?.cheapdice?.ddbRoll) return;
+
+      const content = String(message.content || "");
+      const hasNativeCard = content.includes("chat-card") && (content.includes("dnd5e") || content.includes("data-item-id"));
+      if (!hasNativeCard) return;
+
+      let spellName = message.flags?.dnd5e?.item?.name || "";
+      if (!spellName && typeof DOMParser !== "undefined") {
+        const doc = new DOMParser().parseFromString(content, "text/html");
+        spellName = doc.querySelector(".card-header .item-name, .item-name, header h3")?.textContent?.trim() || "";
+      }
+      const buffCfg = getSpellBuffConfig(spellName);
+      if (!buffCfg?.autoApplyOnCast) return;
+
+      const actorId = message.speaker?.actor;
+      const actor = actorId ? game.actors?.get?.(actorId) : null;
+      if (!actor) return;
+      if (actor.isOwner || game.user?.isGM) {
+        await applySpellBuffOnActor(actor, buffCfg, { casterActorId: actor.id });
+      }
+    });
+
+    const refreshSpellBuffButtonsForEffect = (effect) => {
+      const hasBuffFlag = Boolean(
+        effect?.getFlag?.(MODULE_ID, "spellBuffKey")
+        || effect?.flags?.[MODULE_ID]?.spellBuffKey
+        || effect?.flags?.cheapdice?.spellBuffKey
+      );
+      if (!hasBuffFlag) return;
+      requestAnimationFrame(() => {
+        document.querySelectorAll(".cheapdice-spell-buff-btn").forEach((btn) => {
+          btn._cheapdiceRefreshVisual?.();
+        });
+      });
+    };
+    Hooks.on("createActiveEffect", refreshSpellBuffButtonsForEffect);
+    Hooks.on("deleteActiveEffect", refreshSpellBuffButtonsForEffect);
+  }
+
   Hooks.on(hookName, (message, html) => {
     const root = html instanceof HTMLElement ? html : html[0];
     if (!root) return;
@@ -983,34 +1386,385 @@ export function initCustomRolls() {
       btn.addEventListener("click", async (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const abil = btn.dataset.ability;
+        const rawAbil = btn.dataset.ability;
+        const abil = String(rawAbil || "").trim().toLowerCase();
         if (!abil) return;
 
-        // Determine rolling actor: controlled token -> targeted token -> user's assigned character
-        const controlledToken = canvas?.tokens?.controlled?.[0];
-        const assignedActor = controlledToken?.actor || game.user?.character || null;
+        const rawDc = Number(btn.dataset.dc);
+        const targetDc = Number.isFinite(rawDc) && rawDc > 0 ? rawDc : undefined;
 
-        if (!assignedActor) {
+        // Determine rolling actor(s): all controlled tokens -> user's assigned character
+        const controlledActors = [];
+        const seenActorIds = new Set();
+        for (const tok of canvas?.tokens?.controlled || []) {
+          const actor = tok?.actor;
+          if (actor && !seenActorIds.has(actor.id)) {
+            seenActorIds.add(actor.id);
+            controlledActors.push(actor);
+          }
+        }
+        const actorsToRoll = controlledActors.length > 0
+          ? controlledActors
+          : (game.user?.character ? [game.user.character] : []);
+
+        if (actorsToRoll.length === 0) {
           return ui.notifications.warn("Please select your token to roll a saving throw.");
         }
 
-        if (typeof assignedActor.rollSavingThrow === "function") {
-          return assignedActor.rollSavingThrow({ ability: abil });
+        const configure = Boolean(e.shiftKey);
+        for (const actor of actorsToRoll) {
+          if (globalThis.attackSocket) {
+            await globalThis.attackSocket.executeAsGM("runD20TestRoll", {
+              rollType: "save",
+              key: `save_${abil}`,
+              isReliableTalent: false,
+              isHalflingLuck: false,
+              isSuperAdvantage: false,
+              otherModString: ""
+            }, actor.id, game.user.id);
+            continue;
+          }
+
+          if (typeof actor.rollSavingThrow === "function") {
+            const rollConfig = { ability: abil };
+            if (targetDc !== undefined) rollConfig.target = targetDc;
+            await actor.rollSavingThrow(rollConfig, { configure });
+            continue;
+          }
+          if (typeof actor.rollAbilitySave === "function") {
+            await actor.rollAbilitySave(abil, { fastForward: !configure, event: e });
+          }
         }
-        if (typeof assignedActor.rollAbilitySave === "function") {
-          return assignedActor.rollAbilitySave(abil);
+      });
+    });
+
+    root.querySelectorAll(".cheapdice-spell-rider-btn").forEach((btn) => {
+      if (btn.dataset.cheapdiceBound) return;
+      btn.dataset.cheapdiceBound = "true";
+
+      btn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const kind = btn.dataset.riderKind;
+        const spellName = btn.dataset.spellName || "Spell Rider";
+
+        if (kind === "roll") {
+          const formula = btn.dataset.formula;
+          const dmgType = btn.dataset.damageType || "";
+          if (!formula || typeof Roll !== "function") return;
+          const r = await new Roll(formula).evaluate();
+          const rHtml = await r.render();
+          const typeBadge = dmgType ? ` (${dmgType})` : "";
+          await ChatMessage.create({
+            user: game.user?.id,
+            speaker: ChatMessage.getSpeaker?.(),
+            rolls: [r],
+            sound: CONFIG?.sounds?.dice,
+            content: `
+              <div style="font-family: inherit; color: #333;">
+                <div style="font-weight: bold; color: #2b3a4a; border-bottom: 1px solid #d2d7df; padding-bottom: 3px; margin-bottom: 4px;">
+                  ${spellName} — Rider${typeBadge}
+                </div>
+                <div style="transform: scale(0.96);">${rHtml}</div>
+              </div>
+            `
+          });
+        } else if (kind === "heal") {
+          const healAmt = Number(btn.dataset.healAmount) || 0;
+          if (healAmt <= 0) return;
+          const targetActor = (btn.dataset.actorId ? game.actors?.get?.(btn.dataset.actorId) : null)
+            || canvas?.tokens?.controlled?.[0]?.actor
+            || game.user?.character;
+          if (!targetActor) {
+            return ui.notifications?.warn?.("No actor found to apply rider healing.");
+          }
+          const curHp = Number(targetActor.system?.attributes?.hp?.value) || 0;
+          const maxHp = Number(targetActor.system?.attributes?.hp?.max) || curHp;
+          const nextHp = Math.min(maxHp, curHp + healAmt);
+          await targetActor.update({ "system.attributes.hp.value": nextHp });
+          ui.notifications?.info?.(`${targetActor.name} regained ${nextHp - curHp} HP from ${spellName}.`);
+        }
+      });
+    });
+
+    root.querySelectorAll(".cheapdice-spell-apply-hp-btn").forEach((btn) => {
+      if (btn.dataset.cheapdiceBound) return;
+      btn.dataset.cheapdiceBound = "true";
+
+      const msgId = message?.id || "";
+      const resolveActiveActors = () => {
+        const controlledActors = [];
+        const seenIds = new Set();
+        for (const tok of canvas?.tokens?.controlled || []) {
+          const a = tok?.actor;
+          if (a && !seenIds.has(a.id)) {
+            seenIds.add(a.id);
+            controlledActors.push(a);
+          }
+        }
+        if (controlledActors.length > 0) return controlledActors;
+        return game.user?.character ? [game.user.character] : [];
+      };
+
+      const getFlagAppliedMap = () =>
+        message?.getFlag?.(MODULE_ID, "appliedHp") || message?.flags?.[MODULE_ID]?.appliedHp || {};
+
+      const getRecord = (actorId) => {
+        const key = `${msgId}:${actorId}`;
+        if (window._cheapdiceAppliedHpRecords?.has(key)) {
+          return window._cheapdiceAppliedHpRecords.get(key) || null;
+        }
+        return getFlagAppliedMap()?.[actorId] || null;
+      };
+
+      const setBtnVisual = (appliedNames) => {
+        if (appliedNames.length > 0) {
+          btn.innerHTML = `<i class="fas fa-undo"></i> Applied (${appliedNames.join(", ")}) — Click to Unapply`;
+          btn.style.background = "rgba(108, 117, 125, 0.16)";
+          btn.style.borderColor = "#6c757d";
+          btn.style.color = "#495057";
+        } else {
+          const defLabel = btn.dataset.defaultLabel || "Apply HP";
+          const defIcon = btn.dataset.defaultIcon || "fa-heart";
+          const defColor = btn.dataset.defaultColor || "#28a745";
+          const defBg = btn.dataset.defaultBg || "rgba(40, 167, 69, 0.12)";
+          btn.innerHTML = `<i class="fas ${defIcon}"></i> ${defLabel}`;
+          btn.style.background = defBg;
+          btn.style.borderColor = defColor;
+          btn.style.color = defColor;
+        }
+      };
+
+      // Initialize visual state and expose refresh callback for token selection changes
+      const refreshVisual = () => {
+        const currentActors = resolveActiveActors();
+        const appliedForCurrent = currentActors.filter(a => Boolean(getRecord(a.id))).map(a => a.name);
+        setBtnVisual(appliedForCurrent);
+      };
+      btn._cheapdiceRefreshVisual = refreshVisual;
+      refreshVisual();
+
+      btn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const mode = btn.dataset.applyMode || "heal";
+        const amount = Number(btn.dataset.amount) || 0;
+        const spellName = btn.dataset.spellName || "Spell";
+        const casterActorId = btn.dataset.casterActorId || "";
+        const itemId = btn.dataset.itemId || "";
+        const actors = resolveActiveActors();
+        if (actors.length === 0) {
+          return ui.notifications?.warn?.("Please select your token first.");
         }
 
-        // Fallback to socket handler if standard sheet roll is unavailable
-        if (globalThis.attackSocket) {
-          await globalThis.attackSocket.executeAsGM("runD20TestRoll", {
-            rollType: "save",
-            key: `save_${abil}`,
-            isReliableTalent: false,
-            isHalflingLuck: false,
-            otherModString: ""
-          }, assignedActor.id, game.user.id);
+        if (!window._cheapdiceAppliedHpRecords) {
+          window._cheapdiceAppliedHpRecords = new Map();
         }
+
+        const flagUpdates = {};
+        const appliedNames = [];
+        const appliedTokenIds = [];
+        let flagDirty = false;
+
+        for (const actor of actors) {
+          if (!actor.isOwner && !game.user?.isGM) {
+            ui.notifications?.warn?.(`You do not have permission to update ${actor.name}.`);
+            continue;
+          }
+          const existing = getRecord(actor.id);
+          const beforeTemp = actor.system?.attributes?.hp?.temp;
+          const result = computeHpApplication(actor.system?.attributes?.hp, mode, amount, existing);
+          if (Object.keys(result.updates).length > 0) {
+            console.log(`[CustomRolls] HP toggle (${mode}) for ${actor.name}: before temp=${beforeTemp}, updates=${JSON.stringify(result.updates)}`);
+            await actor.update(result.updates);
+            console.log(`[CustomRolls] HP toggle (${mode}) for ${actor.name}: after temp=${actor.system?.attributes?.hp?.temp}`);
+          }
+
+          const key = `${msgId}:${actor.id}`;
+          if (result.nextRecord) {
+            window._cheapdiceAppliedHpRecords.set(key, result.nextRecord);
+            flagUpdates[`flags.${MODULE_ID}.appliedHp.${actor.id}`] = result.nextRecord;
+            appliedNames.push(actor.name);
+            const controlledTok = (canvas?.tokens?.controlled || []).find(t => t?.actor?.id === actor.id)
+              || actor.getActiveTokens?.()?.[0];
+            if (controlledTok?.id) appliedTokenIds.push(controlledTok.id);
+            flagDirty = true;
+          } else if (existing) {
+            window._cheapdiceAppliedHpRecords.set(key, null);
+            flagUpdates[`flags.${MODULE_ID}.appliedHp.-=${actor.id}`] = null;
+            flagDirty = true;
+          }
+          ui.notifications?.info?.(`${actor.name}: ${result.summary} (${spellName}).`);
+        }
+
+        setBtnVisual(appliedNames);
+
+        if (appliedTokenIds.length > 0 && typeof triggerSequencerAnimation === "function") {
+          const casterActor = (casterActorId ? game.actors?.get?.(casterActorId) : null) || actors[0];
+          if (casterActor) {
+            triggerSequencerAnimation(casterActor, {
+              spellName,
+              itemId: itemId || undefined,
+              resolutionMethod: mode,
+              targetIds: appliedTokenIds
+            }, game.user, null);
+          }
+        }
+
+        if (flagDirty && message?.id && (message.isOwner || game.user?.isGM) && typeof message.update === "function") {
+          try {
+            await message.update(flagUpdates);
+          } catch (err) {
+            console.warn("[CustomRolls] Could not persist appliedHp flag on ChatMessage:", err);
+          }
+        }
+      });
+    });
+
+    // Inject buff button on native dnd5e spell chat cards if not already present
+    if (!root.querySelector(".cheapdice-spell-buff-btn")) {
+      const nativeCard = root.querySelector(".dnd5e.chat-card, .chat-card[data-item-id]");
+      if (nativeCard) {
+        const rawTitle = nativeCard.querySelector(".card-header .item-name, .item-name, header h3")?.textContent?.trim() || "";
+        const buffCfg = getSpellBuffConfig(rawTitle);
+        if (buffCfg) {
+          const btnHtml = buildSpellBuffButtonHtml(buffCfg.spellName, {
+            casterActorId: nativeCard.dataset.actorId || message?.speaker?.actor || "",
+            itemId: nativeCard.dataset.itemId || ""
+          });
+          if (btnHtml) {
+            const container = nativeCard.querySelector(".card-buttons") || nativeCard;
+            container.insertAdjacentHTML("beforeend", btnHtml);
+          }
+        }
+      }
+    }
+
+    root.querySelectorAll(".cheapdice-spell-buff-btn").forEach((btn) => {
+      if (btn.dataset.cheapdiceBound) return;
+      btn.dataset.cheapdiceBound = "true";
+
+      const resolveBuffActors = () => {
+        const buffCfg = getSpellBuffConfig(btn.dataset.buffKey || btn.dataset.spellName || "");
+        const casterActor = btn.dataset.casterActorId
+          ? game.actors?.get?.(btn.dataset.casterActorId) || null
+          : null;
+        if (buffCfg?.selfOnly && casterActor) {
+          return [casterActor];
+        }
+
+        const targetedActors = [];
+        const seenTargetIds = new Set();
+        const hostileDisp = typeof CONST !== "undefined" ? CONST.TOKEN_DISPOSITIONS?.HOSTILE : -1;
+        for (const tok of game.user?.targets || []) {
+          const disp = tok?.document?.disposition;
+          if (disp === hostileDisp) continue;
+          const a = tok?.actor;
+          if (a && !seenTargetIds.has(a.id)) {
+            seenTargetIds.add(a.id);
+            targetedActors.push(a);
+          }
+        }
+        if (targetedActors.length > 0) return targetedActors;
+
+        const controlledActors = [];
+        const seenCtrlIds = new Set();
+        for (const tok of canvas?.tokens?.controlled || []) {
+          const a = tok?.actor;
+          if (a && !seenCtrlIds.has(a.id)) {
+            seenCtrlIds.add(a.id);
+            controlledActors.push(a);
+          }
+        }
+        if (controlledActors.length > 0) return controlledActors;
+        if (game.user?.character) return [game.user.character];
+        return casterActor ? [casterActor] : [];
+      };
+
+      const refreshVisual = () => {
+        const buffCfg = getSpellBuffConfig(btn.dataset.buffKey || btn.dataset.spellName || "");
+        if (!buffCfg) return;
+        const currentActors = resolveBuffActors();
+        const cardCasterId = String(btn.dataset.casterActorId || "");
+        const ownedActiveNames = [];
+        const externalActiveNames = [];
+        for (const a of currentActors) {
+          const eff = findExistingSpellBuffEffect(a, buffCfg);
+          if (!eff) continue;
+          const effSourceId = String(
+            eff.getFlag?.(MODULE_ID, "sourceActorId")
+            || eff.flags?.[MODULE_ID]?.sourceActorId
+            || eff.flags?.cheapdice?.sourceActorId
+            || ""
+          );
+          if (cardCasterId && effSourceId !== cardCasterId) {
+            externalActiveNames.push(a.name);
+          } else {
+            ownedActiveNames.push(a.name);
+          }
+        }
+
+        if (ownedActiveNames.length > 0) {
+          btn.innerHTML = `<i class="fas fa-undo"></i> Active (${ownedActiveNames.join(", ")}) — Click to Remove`;
+          btn.style.background = "rgba(108, 117, 125, 0.16)";
+          btn.style.borderColor = "#6c757d";
+          btn.style.color = "#495057";
+        } else if (externalActiveNames.length > 0) {
+          btn.innerHTML = `<i class="fas fa-ban"></i> Already Active (${externalActiveNames.join(", ")})`;
+          btn.style.background = "rgba(180, 83, 9, 0.12)";
+          btn.style.borderColor = "#b45309";
+          btn.style.color = "#b45309";
+        } else {
+          const defLabel = btn.dataset.defaultLabel || `Apply ${buffCfg.spellName}`;
+          const defIcon = btn.dataset.defaultIcon || buffCfg.faIcon || "fa-shield-alt";
+          const defColor = btn.dataset.defaultColor || buffCfg.color || "#2b6cb0";
+          const defBg = btn.dataset.defaultBg || buffCfg.bg || "rgba(43, 108, 176, 0.12)";
+          btn.innerHTML = `<i class="fas ${defIcon}"></i> ${defLabel}`;
+          btn.style.background = defBg;
+          btn.style.borderColor = defColor;
+          btn.style.color = defColor;
+        }
+      };
+
+      btn._cheapdiceRefreshVisual = refreshVisual;
+      refreshVisual();
+
+      btn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const buffKey = btn.dataset.buffKey || btn.dataset.spellName || "";
+        const buffCfg = getSpellBuffConfig(buffKey);
+        if (!buffCfg) return;
+
+        const actors = resolveBuffActors();
+        if (actors.length === 0) {
+          return ui.notifications?.warn?.("Please select or target a token first.");
+        }
+
+        const socket = getSocket();
+        const buffOpts = { casterActorId: btn.dataset.casterActorId || "" };
+        for (const actor of actors) {
+          let res;
+          if (actor.isOwner || game.user?.isGM) {
+            res = await toggleSpellBuffOnActor(actor, buffCfg, buffOpts);
+          } else if (socket) {
+            res = await socket.executeAsGM("applySpellBuff", buffCfg.key, actor.id, game.user?.id, buffOpts);
+          } else {
+            ui.notifications?.warn?.(`You do not have permission to update ${actor.name}.`);
+            continue;
+          }
+
+          if (res?.action === "blocked") {
+            ui.notifications?.warn?.(res.summary);
+          } else if (res?.action === "applied" || res?.action === "removed") {
+            ui.notifications?.info?.(`${actor.name}: ${res.summary}.`);
+          }
+        }
+
+        refreshVisual();
       });
     });
   });
@@ -2386,56 +3140,8 @@ Click a numbered modifier badge to execute a roll.</div>
       return html;
     }
 
-    function scaleDiceFormula(formula, factor) {
-      if (!formula) return "";
-      const cleaned = String(formula).replace(/[()]/g, "").trim();
-      if (!isNaN(Number(cleaned))) {
-        return String(Number(cleaned) * factor);
-      }
-      return cleaned.replace(/(\d*)([dD]\d+)/g, (match, count, die) => {
-        const c = parseInt(count) || 1;
-        return `${c * factor}${die}`;
-      });
-    }
-
     function getEffectiveConfig(baseConfig, castLevel) {
-      const cfg = foundry.utils.duplicate(baseConfig);
-      const baseLvl = Number(cfg.baseLevel) || 0;
-      const currentCastLvl = castLevel !== undefined ? Number(castLevel) : baseLvl;
-      const extraLevels = (baseLvl > 0 && currentCastLvl > baseLvl) ? (currentCastLvl - baseLvl) : 0;
-      cfg.castLevel = currentCastLvl;
-
-      if (cfg.resolutionMethod === "auto") {
-        const baseProjectiles = Number(cfg.projectileCount) || 3;
-        const upcastStep = Number(cfg.upcastProjectiles) || 1;
-        cfg.effectiveProjectiles = baseProjectiles + (extraLevels * upcastStep);
-      } else if (cfg.resolutionMethod === "attack" && cfg.isMultiAttack) {
-        let baseCount = Number(cfg.attackCount) || 1;
-        if (cfg.cantripAttackScaling && baseLvl === 0) {
-          const charLvl = actor.system.details?.level ?? 1;
-          if (charLvl >= 17) baseCount = 4;
-          else if (charLvl >= 11) baseCount = 3;
-          else if (charLvl >= 5) baseCount = 2;
-          else baseCount = 1;
-        }
-        const upcastAtkStep = Number(cfg.upcastAttacks) || 0;
-        cfg.effectiveAttacks = baseCount + (extraLevels * upcastAtkStep);
-      } else if (extraLevels > 0) {
-        if (cfg.upcastDiceFormula) {
-          const scaledUpcast = scaleDiceFormula(cfg.upcastDiceFormula, extraLevels);
-          if (!isNaN(Number(scaledUpcast))) {
-            cfg.flatDamageBonus = (Number(cfg.flatDamageBonus) || 0) + Number(scaledUpcast);
-          } else if (cfg.extraDiceFormula) {
-            cfg.extraDiceFormula = `${cfg.extraDiceFormula} + ${scaledUpcast}`;
-          } else {
-            cfg.extraDiceFormula = scaledUpcast;
-          }
-        } else if (Number(cfg.damageDiceCount) > 0) {
-          cfg.damageDiceCount = Number(cfg.damageDiceCount) + extraLevels;
-        }
-      }
-
-      return { cfg, extraLevels };
+      return applySpellUpcastToConfig(baseConfig, castLevel, actor);
     }
 
     function formatTargetDisplay(cfg) {
@@ -2507,6 +3213,16 @@ Click a numbered modifier badge to execute a roll.</div>
         actionHeader = "TYPE";
         actionVal = "MAX HP";
         typeLabel = "AID / MAX HP";
+      } else if (cfg.resolutionMethod === "damage") {
+        actionHeader = "TYPE";
+        actionVal = "DAMAGE";
+      } else if (cfg.resolutionMethod === "other") {
+        const catUpper = (cfg.category || "utility").toUpperCase();
+        actionHeader = "TYPE";
+        actionVal = catUpper;
+        typeLabel = Array.isArray(cfg.conditions) && cfg.conditions.length > 0
+          ? cfg.conditions.map(c => String(c).toUpperCase()).join(", ")
+          : catUpper;
       }
 
       if (cfg.damageMode === "chaos" && !isHealing) typeLabel = "CHAOS";
@@ -2516,8 +3232,14 @@ Click a numbered modifier badge to execute a roll.</div>
       tags.push(cfg.castingTime || "1 Action");
       tags.push(cfg.range || "Touch");
       tags.push(`Target: ${formatTargetDisplay(cfg)}`);
-      tags.push(`Dur: ${cfg.duration || "Instant"}`);
+      if (cfg.extraTargets > 0) tags.push(`+${cfg.extraTargets} Targets`);
+      tags.push(`Dur: ${cfg.effectiveDuration || cfg.duration || "Instant"}`);
       if (cfg.concentration) tags.push("Concentration");
+      if (Array.isArray(cfg.conditions)) {
+        for (const cond of cfg.conditions) {
+          if (cond) tags.push(String(cond).charAt(0).toUpperCase() + String(cond).slice(1));
+        }
+      }
 
       let compList = [];
       if (cfg.components?.v) compList.push("V");
@@ -2546,7 +3268,7 @@ Click a numbered modifier badge to execute a roll.</div>
           <div style="font-size: 1.1em; font-weight: bold; color: #2b3a4a;">${actionVal}</div>
         </div>
         <div style="border-left: 1px solid rgba(0,0,0,0.1); border-right: 1px solid rgba(0,0,0,0.1); padding: 0 12px;">
-          <div style="font-size: 0.75em; font-weight: 600; color: #777;">${cfg.isMultiAttack ? "PER RAY" : (isHealing ? "VALUE" : "DAMAGE")}</div>
+          <div style="font-size: 0.75em; font-weight: 600; color: #777;">${cfg.isMultiAttack ? "PER RAY" : (cfg.resolutionMethod === "auto" ? "PER DART" : (isHealing ? "VALUE" : "DAMAGE"))}</div>
           <div style="font-size: 1.1em; font-weight: bold; color: #2b3a4a;">${valFormula}</div>
         </div>
         <div>
@@ -2560,6 +3282,16 @@ Click a numbered modifier badge to execute a roll.</div>
       ${cfg.components?.costly && cfg.components?.description ? `
         <div style="font-size: 0.78em; color: #b35900; background: rgba(179, 89, 0, 0.08); padding: 3px 6px; border-radius: 3px; margin-bottom: 4px;">
           <i class="fas fa-coins"></i> <strong>Cost:</strong> ${cfg.components.description}
+        </div>
+      ` : ''}
+      ${cfg.effectSummary ? `
+        <div style="font-size: 0.8em; color: #2b3a4a; background: rgba(114, 137, 218, 0.12); border-left: 3px solid #7289da; padding: 4px 6px; border-radius: 2px; margin-bottom: 4px;">
+          ${cfg.effectSummary}
+        </div>
+      ` : ''}
+      ${Array.isArray(cfg.riders) && cfg.riders.length > 0 ? `
+        <div style="font-size: 0.78em; color: #4b5d88; background: rgba(0, 0, 0, 0.03); padding: 3px 6px; border-radius: 3px; margin-bottom: 4px;">
+          ${cfg.riders.map(r => r.effectSummary || (r.saveAbility ? `${String(r.saveAbility).toUpperCase()} Save${r.formula ? ` (${r.formula}${r.damageType ? ` ${r.damageType}` : ""})` : ""}` : r.kind)).join(" • ")}
         </div>
       ` : ''}
       ${cfg.summary ? `
@@ -3633,42 +4365,7 @@ Click a numbered modifier badge to execute a roll.</div>
     }
 
     function getEffectiveSpellConfig(baseConfig, castLevel) {
-      const cfg = foundry.utils.duplicate(baseConfig);
-      const baseLvl = Number(cfg.baseLevel) || 0;
-      const currentCastLvl = castLevel !== undefined ? Number(castLevel) : baseLvl;
-      const extraLevels = (baseLvl > 0 && currentCastLvl > baseLvl) ? (currentCastLvl - baseLvl) : 0;
-      cfg.castLevel = currentCastLvl;
-
-      if (cfg.resolutionMethod === "auto") {
-        const baseProjectiles = Number(cfg.projectileCount) || 3;
-        const upcastStep = Number(cfg.upcastProjectiles) || 1;
-        cfg.effectiveProjectiles = baseProjectiles + (extraLevels * upcastStep);
-      } else if (cfg.resolutionMethod === "attack" && cfg.isMultiAttack) {
-        let baseCount = Number(cfg.attackCount) || 1;
-        if (cfg.cantripAttackScaling && baseLvl === 0) {
-          const charLvl = actor.system.details?.level ?? 1;
-          if (charLvl >= 17) baseCount = 4;
-          else if (charLvl >= 11) baseCount = 3;
-          else if (charLvl >= 5) baseCount = 2;
-          else baseCount = 1;
-        }
-        const upcastAtkStep = Number(cfg.upcastAttacks) || 0;
-        cfg.effectiveAttacks = baseCount + (extraLevels * upcastAtkStep);
-      } else if (extraLevels > 0) {
-        if (cfg.upcastDiceFormula) {
-          const scaledUpcast = scaleDiceFormula(cfg.upcastDiceFormula, extraLevels);
-          if (!isNaN(Number(scaledUpcast))) {
-            cfg.flatDamageBonus = (Number(cfg.flatDamageBonus) || 0) + Number(scaledUpcast);
-          } else if (cfg.extraDiceFormula) {
-            cfg.extraDiceFormula = `${cfg.extraDiceFormula} + ${scaledUpcast}`;
-          } else {
-            cfg.extraDiceFormula = scaledUpcast;
-          }
-        } else if (Number(cfg.damageDiceCount) > 0) {
-          cfg.damageDiceCount = Number(cfg.damageDiceCount) + extraLevels;
-        }
-      }
-      return { cfg, extraLevels };
+      return applySpellUpcastToConfig(baseConfig, castLevel, actor);
     }
 
     function getSpellDetails(spell, castLevel) {
@@ -3712,15 +4409,14 @@ Click a numbered modifier badge to execute a roll.</div>
       } else if (isHealing) {
         actionVal = "HEAL";
         typeLabel = "RECOVERY";
+      } else if (cfg.resolutionMethod === "damage") {
+        actionVal = "DMG";
       } else if (cfg.resolutionMethod === "other") {
         actionVal = "Cast";
-        typeLabel = "UTILITY";
+        typeLabel = (cfg.category || "UTILITY").toUpperCase();
       }
 
-      const tags = [];
-      if (cfg.castingTime) tags.push(cfg.castingTime);
-      if (cfg.range) tags.push(cfg.range);
-      if (cfg.concentration) tags.push("Conc.");
+      const tags = buildSpellInspectorTags(cfg, actor);
 
       return { actionVal, valFormula, typeLabel, tags };
     }
@@ -4217,7 +4913,7 @@ Click a numbered modifier badge to execute a roll.</div>
           const s = SOURCE_BADGE_STYLES[st] || SOURCE_BADGE_STYLES.SB;
           return `<span title="${s.title}" style="background: ${s.bg}; border: 1px solid ${s.border}; border-radius: 3px; padding: 1px 4px; font-size: 0.68em; font-weight: 700; color: ${s.color}; display: inline-flex; align-items: center; gap: 3px;"><i class="fas ${s.icon}" style="font-size: 0.9em;"></i>${st}</span>`;
         }).join(" ");
-        const tagsHtml = sourceBadgesHtml + (sourceBadgesHtml && d.tags.length > 0 ? " " : "") + d.tags.map(t => `<span style="background: rgba(114, 137, 218, 0.15); border: 1px solid rgba(114, 137, 218, 0.3); border-radius: 2px; padding: 1px 4px; font-size: 0.7em; color: #4b5d88;">${t}</span>`).join(" ");
+        const tagsHtml = sourceBadgesHtml + (sourceBadgesHtml && d.tags.length > 0 ? " " : "") + d.tags.map(t => renderSpellBadgeHtml(t, { variant: "inspector" })).join(" ");
 
         const assignedSlot = Object.entries(assignedSlots).find(([sNum, data]) => data?.category === "spells" && data?.name === key)?.[0];
         const hudBadge = assignedSlot
@@ -4594,6 +5290,7 @@ Click a numbered modifier badge to execute a roll.</div>
         const max = Number(slot?.max) || 0;
         if (max > 0) {
           slotEntries.push({
+            slotKey: `spell${lvl}`,
             label: `Lvl ${lvl}`,
             current: Math.max(0, Number(slot?.value) || 0),
             max
@@ -4605,6 +5302,7 @@ Click a numbered modifier badge to execute a roll.</div>
         const pactMax = Number(spells.pact.max) || 0;
         if (pactMax > 0) {
           slotEntries.push({
+            slotKey: "pact",
             label: "Pact",
             current: Math.max(0, Number(spells.pact.value) || 0),
             max: pactMax
@@ -4664,10 +5362,17 @@ Click a numbered modifier badge to execute a roll.</div>
         const pips = [];
         for (let i = 0; i < entry.max; i++) {
           const isFilled = isAvailMode ? (i < available) : (i < spent);
-          if (isFilled) {
-            pips.push(`<i class="fas fa-circle" style="color: #7289da; font-size: 0.85em;"></i>`);
+          const iconHtml = isFilled
+            ? `<i class="fas fa-circle" style="color: #7289da; font-size: 0.85em;"></i>`
+            : `<i class="far fa-circle" style="color: #bcc5d3; font-size: 0.85em;"></i>`;
+
+          if (isDdbSlotLinked) {
+            pips.push(`<button type="button" class="btn-toggle-spell-slot-pip" disabled title="Spell slots are view-only while synced to D&amp;D Beyond" style="background: transparent; border: none; padding: 0; margin: 0; width: auto; min-width: 0; height: auto; line-height: 1; cursor: default; display: inline-flex; align-items: center; justify-content: center;">${iconHtml}</button>`);
           } else {
-            pips.push(`<i class="far fa-circle" style="color: #bcc5d3; font-size: 0.85em;"></i>`);
+            const pipTitle = isAvailMode
+              ? (isFilled ? `Click to spend down to ${i} available` : `Click to restore up to ${i + 1} available`)
+              : (isFilled ? `Click to unspend down to ${i} spent` : `Click to mark ${i + 1} spent`);
+            pips.push(`<button type="button" class="btn-toggle-spell-slot-pip" data-slot-key="${entry.slotKey}" data-pip-index="${i}" title="${pipTitle}" style="background: transparent; border: none; padding: 0; margin: 0; width: auto; min-width: 0; height: auto; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;">${iconHtml}</button>`);
           }
         }
 
@@ -4721,7 +5426,7 @@ Click a numbered modifier badge to execute a roll.</div>
       }
       const d = getSpellDetails(sp, sp.baseLevel);
       const lvlLabel = Number(sp.baseLevel) === 0 ? "Cantrip" : `Level ${sp.baseLevel}`;
-      const tagsHtml = d.tags.map(t => `<span style="background: rgba(114, 137, 218, 0.15); border: 1px solid rgba(114, 137, 218, 0.3); border-radius: 2px; padding: 1px 4px; font-size: 0.7em; color: #4b5d88;">${t}</span>`).join(" ");
+      const tagsHtml = d.tags.map(t => renderSpellBadgeHtml(t, { variant: "inspector" })).join(" ");
 
       const assignedSlots = window.CustomRolls?.getProfileData?.(actor, "hudAssignedSlots")
         || actor.getFlag("world", "hudAssignedSlots")
@@ -6071,6 +6776,33 @@ Click a numbered modifier badge to execute a roll.</div>
             .app.dialog.cheapdice-theme-glass button:hover {
               background: rgba(56, 189, 248, 0.25) !important;
               border-color: #38bdf8 !important;
+            }
+            .app.dialog .btn-toggle-spell-slot-pip,
+            .app.dialog .btn-toggle-spell-slot-pip:hover,
+            .app.dialog .btn-toggle-spell-slot-pip:disabled,
+            .app.dialog[class*="cheapdice-theme-"] .btn-toggle-spell-slot-pip,
+            .app.dialog[class*="cheapdice-theme-"] .btn-toggle-spell-slot-pip:hover,
+            .app.dialog[class*="cheapdice-theme-"] .btn-toggle-spell-slot-pip:disabled {
+              background: transparent !important;
+              border: none !important;
+              box-shadow: none !important;
+              padding: 0 !important;
+              margin: 0 !important;
+              width: auto !important;
+              min-width: 0 !important;
+              height: auto !important;
+              font-size: inherit !important;
+              line-height: 1 !important;
+              display: inline-flex !important;
+              align-items: center !important;
+              justify-content: center !important;
+              opacity: 1 !important;
+            }
+            .app.dialog .btn-toggle-spell-slot-pip:disabled {
+              cursor: default !important;
+            }
+            .app.dialog .btn-toggle-spell-slot-pip:not(:disabled):hover i {
+              transform: scale(1.18);
             }
             .app.dialog.cheapdice-theme-glass .btn-spell-subtab {
               background: rgba(255, 255, 255, 0.06) !important;
@@ -8052,6 +8784,35 @@ Click a numbered modifier badge to execute a roll.</div>
           }
         });
 
+        // Toggle individual spell slot pips (updates actor sheet; view-only when DDB sync is active)
+        html.on("click", ".btn-toggle-spell-slot-pip", async function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (actor?.getFlag?.(MODULE_ID, FLAGS.DDB_SPELL_SLOTS_ENABLED)) return;
+          const slotKey = String($(this).data("slotKey") || "");
+          const pipIndex = Number($(this).data("pipIndex"));
+          if (!slotKey || !Number.isInteger(pipIndex) || pipIndex < 0) return;
+
+          const slotData = actor?.system?.spells?.[slotKey];
+          const max = Math.max(0, Number(slotData?.max) || 0);
+          if (max <= 0 || pipIndex >= max) return;
+
+          const current = Math.clamp(Number(slotData?.value) || 0, 0, max);
+          const isAvailMode = spellSlotDisplayMode === "available";
+          let nextValue = current;
+          if (isAvailMode) {
+            nextValue = pipIndex < current ? pipIndex : pipIndex + 1;
+          } else {
+            const spent = Math.max(0, max - current);
+            const nextSpent = pipIndex < spent ? pipIndex : pipIndex + 1;
+            nextValue = Math.max(0, max - nextSpent);
+          }
+          nextValue = Math.clamp(nextValue, 0, max);
+          if (nextValue === current) return;
+
+          await actor.update({ [`system.spells.${slotKey}.value`]: nextValue });
+        });
+
         // Sync charge source dropdown selection with #deductChargeToggle and #deductChargeCostInput
         html.on("change", "#deductChargeSourceSelect", function () {
           const opt = $(this).find("option:selected");
@@ -8097,16 +8858,9 @@ Click a numbered modifier badge to execute a roll.</div>
             return ui.notifications.warn(`No description available for "${selectedSpellKey}".`);
           }
 
-          const lvlLabel = Number(sp.baseLevel) === 0 ? "Cantrip" : `Level ${sp.baseLevel}`;
           const d = getSpellDetails(sp, sp.baseLevel);
-          const tagsHtml = d.tags.map(t => {
-            const isConc = t === "Concentration";
-            const isSlot = t.startsWith("Slot:");
-            const bg = isConc ? "rgba(163, 72, 72, 0.15)" : (isSlot ? "rgba(43, 116, 137, 0.15)" : "rgba(114, 137, 218, 0.18)");
-            const border = isConc ? "rgba(163, 72, 72, 0.4)" : (isSlot ? "rgba(43, 116, 137, 0.4)" : "rgba(114, 137, 218, 0.4)");
-            const color = isConc ? "#a34848" : (isSlot ? "#235d6e" : "#4b5d88");
-            return `<span style="display: inline-block; background: ${bg}; border: 1px solid ${border}; border-radius: 3px; padding: 1px 5px; font-size: 0.75em; font-weight: 600; color: ${color};">${t}</span>`;
-          }).join(" ");
+          const chatTags = buildSpellDescriptionChatTags(sp, actor, d.tags);
+          const tagsHtml = chatTags.map(t => renderSpellBadgeHtml(t, { variant: "chat" })).join(" ");
 
           const chatContent = `
             <div style="font-family: inherit; color: #333;">
@@ -10093,6 +10847,14 @@ Click a numbered modifier badge to execute a roll.</div>
             if (confirmed) {
               delete store[aId];
               await game.settings.set("world", "customRollProfiles", store);
+              const targetActor = game.actors.get(aId) || game.actors.find(a => a.name === aId);
+              if (targetActor?.unsetFlag) {
+                for (const flagKey of ["spellConfigs", "attackConfigs", "hudAssignedSlots", "d20Profiles", "quickMacroProfiles"]) {
+                  if (targetActor.getFlag("world", flagKey) !== undefined) {
+                    await targetActor.unsetFlag("world", flagKey);
+                  }
+                }
+              }
               ui.notifications.warn("Actor profile deleted.");
               d.close();
               renderInspector();

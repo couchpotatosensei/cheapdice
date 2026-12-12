@@ -18,6 +18,7 @@ import { initChatControls } from "./modules/chat-controls.js";
 import { initDiceTrayCopycat } from "./modules/dice-tray-copycat.js";
 import { initDdbListener } from "./modules/ddb-listener.js";
 import { initSmartphoneWidget } from "./modules/smartphone-widget.js";
+import { initWarfare, warfareApi } from "./modules/warfare.js";
 
 // Global namespace with backwards compatibility for existing hotbar macros
 window.CustomRolls = window.CustomRolls || {};
@@ -37,7 +38,8 @@ Hooks.once("init", () => {
       getGlobalShowAC,
       postStatCard,
       setRegionElevation,
-      customRolls: window.CustomRolls
+      customRolls: window.CustomRolls,
+      warfare: warfareApi
     };
   }
 });
@@ -93,6 +95,7 @@ function initializeFeatures() {
   if (getSetting(SETTINGS.FEATURES.DICE_TRAY)) initDiceTrayCopycat();
   if (getSetting(SETTINGS.FEATURES.DDB_LISTENER)) initDdbListener();
   if (getSetting(SETTINGS.FEATURES.SMARTPHONE_WIDGET)) initSmartphoneWidget();
+  initWarfare();
 }
 
 // -----------------------------------------------------------------------------
