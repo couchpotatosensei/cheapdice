@@ -16,7 +16,9 @@ export const FLAGS = Object.freeze({
   D20_PROFILES: "d20ProfilesV2",
   DDB_SPELL_SLOTS_ENABLED: "ddbSpellSlotsEnabled",
   DDB_HP_ENABLED: "ddbHpEnabled",
-  DDB_CHARACTER_URL: "ddbCharacterUrl"
+  DDB_CHARACTER_URL: "ddbCharacterUrl",
+  WARFARE: "warfare",
+  WARFARE_COMPONENT: "warfareComponent"
 });
 
 export const SETTINGS = Object.freeze({
@@ -36,7 +38,8 @@ export const SETTINGS = Object.freeze({
     CHAT_CONTROLS: "featureChatControls",
     DICE_TRAY: "featureDiceTrayCopycat",
     DDB_LISTENER: "featureDdbListener",
-    SMARTPHONE_WIDGET: "featureSmartphoneWidget"
+    SMARTPHONE_WIDGET: "featureSmartphoneWidget",
+    WARFARE: "featureWarfare"
   }),
   SMARTPHONE_THEME: "smartphoneTheme",
   SMARTPHONE_HIDE_SIDEBAR: "smartphoneHideSidebar",
